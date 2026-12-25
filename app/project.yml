@@ -30,6 +30,7 @@ targets:
     info:
       path: App/Info.plist
       properties:
+        CFBundleName: winnick.io
         CFBundleDisplayName: winnick.io
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

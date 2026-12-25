@@ -238,7 +238,7 @@ struct Composer: View {
             Button("Italic", systemImage: "italic") { handle.wrap("*", "*") }.keyboardShortcut("i")
             Button("Link", systemImage: "link") { startLink() }.keyboardShortcut("k")
         }
-        ToolbarSpacer(.fixed)
+        ToolbarSpacer(.flexible)
         #endif
         ToolbarItem(placement: .primaryAction) {
             Button { library.publish(id) } label: { Text(draft.live ? "Update" : "Publish").font(.text(16, .bold)).foregroundStyle(Theme.bg) }

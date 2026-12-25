@@ -39,9 +39,7 @@ struct PostList: View {
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden).focusEffectDisabled()
-        #if os(macOS)
         .background(PlainSelection())
-        #endif
         .background(wide ? Theme.side : Theme.bg)
         .overlay {
             if library.posts.isEmpty && library.drafts.isEmpty && !library.isLoading {
@@ -204,5 +202,27 @@ private struct PlainSelection: NSViewRepresentable {
 }
 private extension NSView {
     var firstTable: NSTableView? { (self as? NSTableView) ?? subviews.lazy.compactMap(\.firstTable).first }
+}
+#endif
+#if os(iOS)
+/// Takes the keyboard's blue outline off the open row, which already has a highlight.
+private struct PlainSelection: UIViewRepresentable {
+    final class Finder: UIView {
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                var v = self?.superview
+                while let x = v {
+                    if let c = x.firstList { c.allowsFocus = false; return }
+                    v = x.superview
+                }
+            }
+        }
+    }
+    func makeUIView(context: Context) -> Finder { let f = Finder(); f.isUserInteractionEnabled = false; return f }
+    func updateUIView(_ v: Finder, context: Context) {}
+}
+private extension UIView {
+    var firstList: UICollectionView? { (self as? UICollectionView) ?? subviews.lazy.compactMap(\.firstList).first }
 }
 #endif
