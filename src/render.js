@@ -129,7 +129,7 @@ ${sent.length ? `<p class="also"><span>Also Posted To</span>${sent.map((c) => `<
 export function photos(env, list, more, pageNo) {
   const groups = list.map((p) => ({ p, pics: p.photos.filter((x) => x.gallery !== false) })).filter((g) => g.pics.length);
   return page(env, {
-    title: 'Photos', path: '/photos', description: 'Photographs by Zak Winnick.', image: groups[0]?.pics[0].src, noindex: pageNo > 1,
+    title: 'Photos', path: '/photos', description: 'Photos from Zak Winnick.', image: groups[0]?.pics[0].src, noindex: pageNo > 1,
     body: `<main id="main" class="wide page"><h1>Photos</h1><div id="feed" class="albums">
 ${groups.map(({ p, pics }) => `<section><div class="album"><h2><a href="${p.path}">${esc(p.label)}</a></h2><time datetime="${p.published_at}">${longDate(p.published_at)}</time></div>
 <div class="grid n${Math.min(pics.length, 3)}">${pics.map((x) => img(x, pics.length === 1 ? '(min-width: 1192px) 1144px, 100vw' : '(min-width: 800px) 33vw, 100vw')).join('')}</div></section>`).join('\n')}
@@ -139,13 +139,13 @@ ${groups.map(({ p, pics }) => `<section><div class="album"><h2><a href="${p.path
 
 export const projects = (env) => page(env, {
   title: 'Projects', path: '/projects', description: 'What Zak Winnick is working on: Current Mile, Westridge Private Aviation, Current Heading, and more.', image: '/static/img/r1t.jpg',
-  body: `<main id="main" class="wide page"><div class="intro"><div><h1>Projects</h1><p>A charging network, a charter brokerage, films, apps, and a Rivian club.</p></div>
+  body: `<main id="main" class="wide page"><div class="intro"><div><h1>Projects</h1><p>A charging network, a charter brokerage, videos, apps, and two EV clubs.</p></div>
 <img src="/static/img/r1t.jpg" width="1800" height="1192" alt="Zak’s red Rivian R1T on a dirt road in the Tumey Hills"></div>
 ${PROJECTS.map(([name, list]) => `<section class="group"><h2>${name}</h2>${list.map(([t, k, d, l]) => `<div class="project"><div><h3>${t}</h3><p class="kind">${typeof k === 'function' ? k() : k}</p><p>${d}</p></div><div class="btns">${l.map(([a, u]) => `<a class="btn" href="${u}">${a}</a>`).join('')}</div></div>`).join('')}</section>`).join('\n')}</main>`,
 });
 
 export const about = (env) => page(env, {
-  title: 'About', path: '/about', description: BIO.lead.replace('I’m', 'Zak Winnick is'), type: 'profile',
+  title: 'About', path: '/about', description: BIO.description, type: 'profile',
   body: `<main id="main" class="wide page"><div class="hello"><img src="/static/img/zak.jpg" width="960" height="720" alt="Zak Winnick beside a desert road, his red Rivian R1T parked behind him">
 <div><h1>Hi, I’m Zak Winnick.</h1><p class="lead">${BIO.lead}</p>${BIO.rest.map((p) => `<p>${p}</p>`).join('')}</div></div>
 <section class="split"><h2>Find Me Online</h2><div class="links">${LINKS.map(([n, h, u]) => `<a href="${u}" rel="me"><b>${n}</b><span>${h}</span></a>`).join('')}</div></section>
