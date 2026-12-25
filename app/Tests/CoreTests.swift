@@ -74,7 +74,7 @@ func picture(_ w: Int, _ h: Int, orientation: Int = 1) -> Data {
         l.publish(id)
         await settle(l, id)
         #expect(l.draft(id) == nil && l.posts.map(\.id) == [id] && FakeSite.uploads == 1)
-        let p = FakeSite.posts[id]!
+        let p = try #require(FakeSite.posts[id])
         #expect(p["status"] as? String == "published" && p["crosspost"] as? [String] == ["bluesky"])
         #expect((p["photos"] as? [[String: Any]])?.first?["alt"] as? String == "A test")
         #expect(DraftFiles(root: root).all().isEmpty)

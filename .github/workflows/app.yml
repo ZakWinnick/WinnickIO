@@ -18,6 +18,8 @@ jobs:
   build:
     runs-on: xcode-27
     timeout-minutes: 45
+    # Unfinished work on a branch reports its problems without failing the run, so GitHub doesn't send an email each time.
+    continue-on-error: ${{ github.ref != 'refs/heads/main' }}
     defaults: { run: { working-directory: app } }
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +53,7 @@ jobs:
           xcodebuild test-without-building -project WinnickIO.xcodeproj -scheme WinnickIO -destination "platform=iOS Simulator,name=$device" \
             -derivedDataPath .build 2>&1 | tee out/test.log | grep -E "✔|✘|error|Test run|TEST" || { tail -60 out/test.log; exit 1; }
       - name: Screenshots
-        if: github.ref != 'refs/heads/main'
+        if: "!cancelled() && github.ref != 'refs/heads/main'"
         run: |
           bash shots.sh "$(find .build/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" "$(find .build-mac/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" out
           for f in out/*.png; do sips -Z 1500 "$f" >/dev/null; done

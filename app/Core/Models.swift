@@ -15,6 +15,19 @@ struct Photo: Codable, Hashable, Sendable {
     var gallery: Bool?
 }
 
+extension Photo {
+    // A fresh upload comes back with no description, and old photos may have no size.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        src = try c.decode(String.self, forKey: .src)
+        small = try c.decodeIfPresent(String.self, forKey: .small) ?? src
+        w = try c.decodeIfPresent(Int.self, forKey: .w) ?? 0
+        h = try c.decodeIfPresent(Int.self, forKey: .h) ?? 0
+        alt = try c.decodeIfPresent(String.self, forKey: .alt) ?? ""
+        gallery = try c.decodeIfPresent(Bool.self, forKey: .gallery)
+    }
+}
+
 struct Crosspost: Codable, Hashable, Sendable {
     var service: String
     var status: String
