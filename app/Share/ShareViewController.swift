@@ -61,6 +61,7 @@ struct SharePage: View {
                 TextField("Post", text: bind(\.body), prompt: Text("What’s going on?").foregroundStyle(Theme.faint), axis: .vertical)
                     .font(.text(19)).foregroundStyle(Theme.ink).lineLimit(3...12)
                 if loading { HStack(spacing: 12) { ProgressView(); Text("Getting Ready").font(.text(16)).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity) }
+                if let p = library.problem { Text(p).font(.text(15)).foregroundStyle(Theme.accent) }
                 if let id { ForEach(draft.clips) { c in clipRow(c, id) } }
                 if !draft.photos.isEmpty, let id {
                     ForEach(draft.photos) { p in

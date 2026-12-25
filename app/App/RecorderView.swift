@@ -79,30 +79,7 @@ struct RecorderView: View {
         NavigationStack {
             VStack(spacing: 26) {
                 Spacer(minLength: 0)
-                switch recorder.stage {
-                case .blocked:
-                    Text("The Microphone Is Off").font(.head(24)).foregroundStyle(Theme.ink)
-                    Text("Allow winnick.io to use it in Settings, then try again.").font(.text(16)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
-                    Button("Open Settings") { settings() }.buttonStyle(MainButton())
-                case .done(let url, let s):
-                    SoundBar(url: url, seconds: s, alt: "").id(url)
-                    HStack(spacing: 12) {
-                        Button("Record Again") { Task { await recorder.start() } }.font(.text(16, .semibold)).foregroundStyle(Theme.link).buttonStyle(.plain).padding(12)
-                        Button("Add to Post") { taken = true; use(.recording(url)); dismiss() }.buttonStyle(MainButton())
-                    }
-                default:
-                    let on = recorder.stage == .recording
-                    Text(Int(recorder.seconds).clock).font(.head(56, .largeTitle)).monospacedDigit().foregroundStyle(on ? Theme.ink : Theme.faint)
-                    wave.frame(height: 64)
-                    Button { if on { recorder.stop() } else { Task { await recorder.start() } } } label: {
-                        ZStack {
-                            Circle().strokeBorder(Theme.line, lineWidth: 4)
-                            RoundedRectangle(cornerRadius: on ? 8 : 34).fill(Theme.accent).frame(width: on ? 32 : 66, height: on ? 32 : 66)
-                        }
-                        .frame(width: 84, height: 84).contentShape(.circle).animation(.snappy(duration: 0.2), value: on)
-                    }
-                    .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(on ? "Stop" : "Record")
-                }
+                stage
                 Spacer(minLength: 0)
             }
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
@@ -125,14 +102,49 @@ struct RecorderView: View {
         #endif
     }
 
-    private var wave: some View {
-        HStack(spacing: 3) {
-            ForEach(0..<60, id: \.self) { i in
-                let gap = 60 - recorder.levels.count
-                Capsule().fill(i >= gap ? Theme.accent : Theme.line).frame(width: 2.5, height: i >= gap ? 4 + 60 * recorder.levels[i - gap] : 4)
+    @ViewBuilder private var stage: some View {
+        switch recorder.stage {
+        case .blocked: blocked
+        case .done(let url, let s): review(url, s)
+        case .ready: controls(false)
+        case .recording: controls(true)
+        }
+    }
+    private var blocked: some View {
+        VStack(spacing: 20) {
+            Text("The Microphone Is Off").font(.head(24)).foregroundStyle(Theme.ink)
+            Text("Allow winnick.io to use it in Settings, then try again.").font(.text(16)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+            Button("Open Settings") { settings() }.buttonStyle(MainButton())
+        }
+    }
+    private func review(_ url: URL, _ s: Int) -> some View {
+        VStack(spacing: 26) {
+            SoundBar(url: url, seconds: s, alt: "").id(url)
+            HStack(spacing: 12) {
+                Button("Record Again") { Task { await recorder.start() } }.font(.text(16, .semibold)).foregroundStyle(Theme.link).buttonStyle(.plain).padding(12)
+                Button("Add to Post") { taken = true; use(.recording(url)); dismiss() }.buttonStyle(MainButton())
             }
         }
+    }
+    private func controls(_ on: Bool) -> some View {
+        VStack(spacing: 26) {
+            Text(Int(recorder.seconds).clock).font(.head(56, .largeTitle)).monospacedDigit().foregroundStyle(on ? Theme.ink : Theme.faint)
+            wave.frame(height: 64)
+            Button { if on { recorder.stop() } else { Task { await recorder.start() } } } label: { RecordMark(on: on) }
+                .buttonStyle(.plain).keyboardShortcut(.space, modifiers: []).accessibilityLabel(on ? "Stop" : "Record")
+        }
+    }
+
+    private var wave: some View {
+        HStack(spacing: 3) {
+            ForEach(0..<60, id: \.self) { i in bar(i) }
+        }
         .accessibilityHidden(true)
+    }
+    private func bar(_ i: Int) -> some View {
+        let n = i - (60 - recorder.levels.count)
+        let tall: CGFloat = n >= 0 ? 4 + 60 * recorder.levels[n] : 4
+        return Capsule().fill(n >= 0 ? Theme.accent : Theme.line).frame(width: 2.5, height: tall)
     }
     private func settings() {
         #if os(iOS)
@@ -140,5 +152,17 @@ struct RecorderView: View {
         #else
         if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") { openURL(u) }
         #endif
+    }
+}
+
+private struct RecordMark: View {
+    var on: Bool
+    var body: some View {
+        let side: CGFloat = on ? 32 : 66
+        ZStack {
+            Circle().strokeBorder(Theme.line, lineWidth: 4)
+            RoundedRectangle(cornerRadius: on ? 8 : 33).fill(Theme.accent).frame(width: side, height: side)
+        }
+        .frame(width: 84, height: 84).contentShape(.circle).animation(.snappy(duration: 0.2), value: on)
     }
 }
