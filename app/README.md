@@ -21,4 +21,6 @@ To try it with sample content, run a debug build with `-demo posts` (or `new`, `
 
 ## TestFlight
 
-Run the **TestFlight** workflow, or push a tag such as `testflight/1.0-1`. It needs `ASC_KEY_ID`, `ASC_ISSUER_ID` and `ASC_KEY_P8` as repository secrets, and an app with the bundle ID `io.winnick.app` in App Store Connect.
+Uploads run from the `winnickio-app` branch of [RivianSpotter](https://github.com/ZakWinnick/RivianSpotter/tree/winnickio-app), because that repository already holds the App Store Connect key and GitHub secrets can't be copied out. It builds this folder from `main`. To start one, push a tag there named `winnickio/<anything>`.
+
+The app's record in App Store Connect uses the bundle ID `io.winnick.app`.
