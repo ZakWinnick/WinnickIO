@@ -1,6 +1,6 @@
 # Posting API
 
-Base address: `https://winnick.io/api`. Send `Authorization: Bearer wio_…` with every request. Make a token per device at `/write`, under Settings. JSON in, JSON out. Errors are `{ "error": "A sentence you can show." }`.
+Base address: `https://winnick.io/api`. Send `Authorization: Bearer wio_…` with every request. To get a token, open `https://winnick.io/write?app=<device name>&state=<random>` in an `ASWebAuthenticationSession` with callback scheme `winnickio`. After sign-in and approval it returns `winnickio://connect?token=wio_…&state=…`. Check that `state` matches. JSON in, JSON out. Errors are `{ "error": "A sentence you can show." }`.
 
 ## Posts
 

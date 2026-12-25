@@ -1,0 +1,5 @@
+*.xcodeproj
+App/Info.plist
+Share/Info.plist
+.build
+out

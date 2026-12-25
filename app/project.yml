@@ -1,0 +1,79 @@
+# The Xcode project is generated from this file: brew install xcodegen, then run xcodegen in this folder.
+name: WinnickIO
+options:
+  minimumXcodeGenVersion: 2.40.0
+  deploymentTarget: { iOS: "26.0", macOS: "26.0" }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    DEVELOPMENT_TEAM: 9KV4L2R733
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+targets:
+  WinnickIO:
+    type: application
+    platform: auto
+    supportedDestinations: [iOS, macOS]
+    sources: [App, Core, { path: Resources, excludes: ["Fonts/*.txt"] }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.winnick.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_HARDENED_RUNTIME: YES
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphone*]": iOS.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": macOS.entitlements
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: winnick.io
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.social-networking
+        ITSAppUsesNonExemptEncryption: false
+        NSCameraUsageDescription: Take photos for your posts.
+        UILaunchScreen: { UIColorName: LaunchBackground }
+        UISupportedInterfaceOrientations: &turns [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
+        UIAppFonts: &fonts [Archivo-Bold.ttf, Archivo-SemiBold.ttf, Manrope-Bold.ttf, Manrope-Medium.ttf, Manrope-Regular.ttf, Manrope-SemiBold.ttf]
+        ATSApplicationFontsPath: .
+    dependencies:
+      - { target: Share, destinationFilters: [iOS] }
+  Share:
+    type: app-extension
+    platform: iOS
+    sources: [Share, Core, { path: Resources/Fonts, excludes: ["*.txt"] }]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.winnick.app.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_ENTITLEMENTS: iOS.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+    info:
+      path: Share/Info.plist
+      properties:
+        CFBundleDisplayName: winnick.io
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UIAppFonts: *fonts
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsText: true
+  Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: io.winnick.app.tests, GENERATE_INFOPLIST_FILE: YES } }
+    dependencies: [{ target: WinnickIO }]
+schemes:
+  WinnickIO:
+    build: { targets: { WinnickIO: all } }
+    test: { targets: [Tests] }

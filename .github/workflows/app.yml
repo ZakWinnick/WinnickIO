@@ -1,0 +1,60 @@
+name: App
+
+# Builds the iPhone, iPad and Mac app, runs its tests, and takes screenshots.
+on:
+  workflow_dispatch:
+  push:
+    branches: [app, 'app/*', main]
+    paths: ['app/**', '.github/workflows/app.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: xcode-27
+    timeout-minutes: 45
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Set up
+        run: |
+          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)"
+          [ -n "$newest" ] && sudo xcode-select -s "$newest"
+          xcodebuild -version
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version | cut -d. -f1)"
+          xcrun simctl list runtimes available | grep -q "^iOS $sdk" || xcodebuild -downloadPlatform iOS
+          xcrun simctl list runtimes available
+          brew install xcodegen >/dev/null
+          xcodegen
+          mkdir -p out
+      - name: Build for iPhone and iPad
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project WinnickIO.xcodeproj -scheme WinnickIO -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath .build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/ios.log | grep -E "(error|warning: (?!.*AppIntents)|BUILD|TEST BUILD)" || { grep -E "error" out/ios.log | sort -u | head -60; exit 1; }
+      - name: Build for Mac
+        if: '!cancelled()'
+        run: |
+          set -o pipefail
+          xcodebuild build -project WinnickIO.xcodeproj -scheme WinnickIO -destination 'generic/platform=macOS' \
+            -derivedDataPath .build-mac CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/mac.log | grep -E "error|BUILD" || { grep -E "error" out/mac.log | sort -u | head -60; exit 1; }
+      - name: Test
+        run: |
+          set -o pipefail
+          device="$(xcrun simctl list devices available | grep -oE '^ +iPhone 1[0-9][^(]*' | head -1 | xargs)"
+          xcodebuild test-without-building -project WinnickIO.xcodeproj -scheme WinnickIO -destination "platform=iOS Simulator,name=$device" \
+            -derivedDataPath .build 2>&1 | tee out/test.log | grep -E "✔|✘|error|Test run|TEST" || { tail -60 out/test.log; exit 1; }
+      - name: Screenshots
+        if: github.ref != 'refs/heads/main'
+        run: |
+          bash shots.sh "$(find .build/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" "$(find .build-mac/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" out
+          for f in out/*.png; do sips -Z 1500 "$f" >/dev/null; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: app, path: app/out, retention-days: 7 }

@@ -1,0 +1,126 @@
+import SwiftUI
+
+@main struct WinnickApp: App {
+    @State private var library: Library
+    @State private var nav = Navigator.shared
+    @Environment(\.scenePhase) private var phase
+
+    init() {
+        #if DEBUG
+        if let screen = Demo.screen { _library = State(initialValue: Demo.library(screen)); return }
+        #endif
+        let l = Library()
+        l.watchConnection()
+        _library = State(initialValue: l)
+    }
+
+    var body: some Scene {
+        #if os(macOS)
+        Window("winnick.io", id: "main") { root.frame(minWidth: 760, minHeight: 520) }
+            .defaultSize(width: 1240, height: 780)
+            .windowToolbarStyle(.unified)
+            .commands { commands }
+        Settings { SettingsView().environment(library).environment(nav).frame(width: 460, height: 420).preferredColorScheme(.dark) }
+        #else
+        WindowGroup { root }.commands { commands }
+        #endif
+    }
+
+    private var root: some View {
+        RootView()
+            .environment(library).environment(nav)
+            .preferredColorScheme(.dark).tint(Theme.link)
+            .onChange(of: phase) { _, now in
+                guard !Demo.isOn else { return }
+                if now == .active { Task { await library.refresh() } }
+            }
+    }
+
+    @CommandsBuilder private var commands: some Commands {
+        CommandGroup(replacing: .newItem) {
+            Button("New Post") { nav.wantsNewPost = true }.keyboardShortcut("n")
+        }
+        CommandGroup(after: .toolbar) {
+            Button("Refresh") { Task { await library.refresh() } }.keyboardShortcut("r")
+        }
+    }
+}
+
+/// What's open. Shared so Siri, the Action button and the menu bar can start a post.
+@MainActor @Observable final class Navigator {
+    static let shared = Navigator()
+    enum Item: Hashable { case draft(String), post(String) }
+    var open: Item?
+    var wantsNewPost = false
+}
+
+struct RootView: View {
+    @Environment(Library.self) private var library
+    @Environment(Navigator.self) private var nav
+
+    var body: some View {
+        @Bindable var nav = nav
+        @Bindable var library = library
+        Group {
+            if library.token == nil { ConnectView() } else {
+                NavigationSplitView {
+                    PostList().navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
+                } detail: {
+                    Detail().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+                }
+                .navigationSplitViewStyle(.balanced)
+            }
+        }
+        .background(Theme.bg)
+        .onChange(of: nav.wantsNewPost, initial: true) { _, wants in
+            guard wants, library.token != nil else { return }
+            nav.wantsNewPost = false
+            nav.open = .draft(library.newDraft().id)
+        }
+        .onChange(of: nav.open) { old, new in
+            // Leaving a draft saves it, however it was left.
+            if case .draft(let id) = old, old != new { library.close(id) }
+            // A draft kept on the site opens ready to write.
+            if case .post(let id) = new, let p = library.post(id), p.isDraft { nav.open = .draft(library.edit(p).id) }
+        }
+        .alert("Something Went Wrong", isPresented: .init(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
+            Button("OK") {}
+        } message: { Text(library.problem ?? "") }
+    }
+}
+
+private struct Detail: View {
+    @Environment(Library.self) private var library
+    @Environment(Navigator.self) private var nav
+    var body: some View {
+        switch nav.open {
+        case .draft(let id):
+            if let d = library.draft(id) {
+                if d.goal == .publish { SendingView(id: id) } else { Composer(id: id).id(id) }
+            } else if library.post(id) != nil {
+                PostView(id: id).id(id) // It just went out.
+            } else { nothing }
+        case .post(let id):
+            if library.post(id) != nil { PostView(id: id).id(id) } else { nothing }
+        case nil: nothing
+        }
+    }
+    private var nothing: some View {
+        VStack(spacing: 18) {
+            Text("Nothing Open").font(.head(24)).foregroundStyle(Theme.ink)
+            Button("New Post") { nav.wantsNewPost = true }.buttonStyle(MainButton())
+        }
+    }
+}
+
+/// The orange button.
+struct MainButton: ButtonStyle {
+    var compact = false
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(.text(compact ? 15 : 16, .bold)).foregroundStyle(Theme.bg)
+            .padding(.horizontal, compact ? 16 : 22).frame(minHeight: compact ? 34 : 50)
+            .background(Theme.accent.opacity(configuration.isPressed ? 0.8 : 1), in: .capsule)
+            .opacity(enabled ? 1 : 0.4).contentShape(.capsule)
+    }
+}

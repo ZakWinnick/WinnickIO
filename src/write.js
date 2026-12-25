@@ -4,6 +4,7 @@ import login from './login.client.js';
 import { css as base } from './render.js';
 import { signedIn, sameCode } from './auth.js';
 import { getSetting } from './db.js';
+import { esc } from './util.js';
 
 const shell = (title, body, script) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="#141312"><title>${title}</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/write/app.css"></head><body>${body}<script type="module" src="/write/${script}.js"></script></body></html>`;
 
@@ -13,6 +14,9 @@ export const assets = { '/write/app.css': [base + css, 'text/css'], '/write/app.
 
 export async function write(req, env) {
   const url = new URL(req.url);
+  // The app opens this page to connect: sign in here, approve, and it gets its own token.
+  const app = (url.searchParams.get('app') || '').slice(0, 40);
+  if (app && await signedIn(req, env)) return shell('Connect the App', `<main class="door">${brand}<h1>Connect ${esc(app)}?</h1><p>The app will be able to write, edit and delete posts. You can remove it in Settings any time.</p><button class="btn big hot" id="connect" data-app="${esc(app)}">Connect</button><p id="message" class="message" role="alert" hidden></p></main>`, 'login');
   if (await signedIn(req, env)) {
     return shell('Write', `<header class="top"><div class="col">${brand}<nav role="tablist" aria-label="Sections"><button role="tab" id="t-write" aria-controls="p-write">Write</button><button role="tab" id="t-posts" aria-controls="p-posts">Posts</button><button role="tab" id="t-settings" aria-controls="p-settings">Settings</button></nav></div></header>
 <main class="col">
@@ -33,7 +37,7 @@ export async function write(req, env) {
 <h2>Bluesky</h2><div id="s-bluesky"></div>
 <h2>Mastodon</h2><div id="s-mastodon"></div>
 <h2>Instagram</h2><p class="hint">New photos from @currentheading show up here within about an hour. Reels don’t.</p><label class="check"><input type="checkbox" id="igx"><span>Send Them to Bluesky and Mastodon Too</span></label>
-<h2>App Tokens</h2><p class="hint">For the iPhone, iPad and Mac app. Each device gets its own.</p><div id="s-tokens"></div>
+<h2>App Tokens</h2><p class="hint">For the iPhone, iPad and Mac app. Connect from the app, and it shows up here.</p><div id="s-tokens"></div>
 <h2>This Browser</h2><div class="row"><button class="btn" id="addkey">Add Another Passkey</button><button class="btn" id="signout">Sign Out</button></div>
 </section></main>`, 'app');
   }
