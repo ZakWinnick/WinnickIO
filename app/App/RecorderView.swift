@@ -31,7 +31,8 @@ import SwiftUI
                     r.updateMeters()
                     self.seconds = r.currentTime
                     // From quiet (-50 dB) to loud (0 dB).
-                    self.levels.append(CGFloat(max(0.04, min(1, (Double(r.averagePower(forChannel: 0)) + 50) / 50))))
+                    let loud = (Double(r.averagePower(forChannel: 0)) + 50) / 50
+                    self.levels.append(CGFloat(max(0.04, min(1, loud))))
                     if self.levels.count > 60 { self.levels.removeFirst() }
                     try? await Task.sleep(for: .milliseconds(60))
                 }
@@ -64,7 +65,12 @@ import SwiftUI
     nonisolated func audioRecorderDidFinishRecording(_ r: AVAudioRecorder, successfully ok: Bool) { Task { @MainActor in self.stop() } }
 
     #if DEBUG
-    func pretend() { stage = .recording; seconds = 42; levels = (0..<60).map { CGFloat(0.12 + 0.8 * abs(sin(Double($0) * 0.55) * cos(Double($0) * 0.17))) } }
+    func pretend() { stage = .recording; seconds = 42; levels = (0..<60).map(Self.wobble) }
+    private static func wobble(_ i: Int) -> CGFloat {
+        let x = Double(i)
+        let fast = sin(x * 0.55), slow = cos(x * 0.17)
+        return CGFloat(0.12 + 0.8 * abs(fast * slow))
+    }
     #endif
 }
 
