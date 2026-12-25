@@ -10,6 +10,8 @@ echo "Archived"
 xcodebuild -exportArchive -archivePath "$T/$TYPE.xcarchive" -exportOptionsPlist "$T/export.plist" -exportPath "$T/$TYPE" "${auth[@]}" > "$T/$TYPE-export.log" 2>&1 || fail "$T/$TYPE-export.log"
 f="$(ls "$T/$TYPE"/*.ipa "$T/$TYPE"/*.pkg 2>/dev/null | head -1)"
 echo "Signed: $(basename "$f")"
+# A tag named testflight/setup… only registers the app with Apple and checks signing.
+case "${GITHUB_REF_NAME:-}" in testflight/setup*) echo "$P is registered and signs correctly." | tee -a "$GITHUB_STEP_SUMMARY"; exit 0;; esac
 API_PRIVATE_KEYS_DIR="$T/keys" xcrun altool --upload-app --type "$TYPE" --file "$f" --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" > "$T/$TYPE-upload.log" 2>&1
 grep -qiE "UPLOAD SUCCEEDED|No errors uploading" "$T/$TYPE-upload.log" || { tail -30 "$T/$TYPE-upload.log"; exit 1; }
 echo "$P build $BUILD uploaded." | tee -a "$GITHUB_STEP_SUMMARY"
