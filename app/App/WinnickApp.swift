@@ -32,6 +32,9 @@ import SwiftUI
         RootView()
             .environment(library).environment(nav)
             .preferredColorScheme(.dark).tint(Theme.link)
+            #if DEBUG
+            .task { if Demo.screen == "tour" { await Demo.tour(library) } }
+            #endif
             #if os(macOS) && DEBUG
             .onAppear { if Demo.isOn { NSApp.activate(ignoringOtherApps: true) } }
             #endif

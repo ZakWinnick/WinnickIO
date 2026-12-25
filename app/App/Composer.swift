@@ -25,7 +25,9 @@ struct Composer: View {
 
     init(id: String, starting: Bool) { self.id = id; self.starting = starting }
 
-    private var draft: Draft { library.draft(id) ?? Draft() }
+    // One fixed blank, because this page is still drawn for a moment after its draft is gone.
+    private static let gone = Draft()
+    private var draft: Draft { library.draft(id) ?? Self.gone }
     private var ready: Bool { !draft.isEmpty && adding == 0 }
     private func bind<T>(_ key: WritableKeyPath<Draft, T>) -> Binding<T> {
         Binding(get: { draft[keyPath: key] }, set: { v in library.change(id) { $0[keyPath: key] = v } })

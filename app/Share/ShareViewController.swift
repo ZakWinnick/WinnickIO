@@ -27,7 +27,8 @@ struct SharePage: View {
     @State private var loading = true
     @State private var sent = false
 
-    private var draft: Draft { id.flatMap(library.draft) ?? Draft() }
+    private static let gone = Draft()
+    private var draft: Draft { id.flatMap(library.draft) ?? Self.gone }
     private func bind<T>(_ key: WritableKeyPath<Draft, T>) -> Binding<T> {
         Binding(get: { draft[keyPath: key] }, set: { v in if let id { library.change(id) { $0[keyPath: key] = v } } })
     }

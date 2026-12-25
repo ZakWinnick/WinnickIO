@@ -23,11 +23,20 @@ shoot() { # name prefix, then screens
     lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$p-$s.png" >/dev/null 2>&1 && echo "$p-$s"
   done
 }
+tour() { # Goes in and out of every page. The app has to finish.
+  xcrun simctl terminate "$u" $ID 2>/dev/null; docs="$(lim 30 xcrun simctl get_app_container "$u" $ID data)/Documents"; rm -f "$docs/tour.txt"
+  lim 60 xcrun simctl launch "$u" $ID -demo tour >/dev/null
+  for i in $(seq 1 60); do sleep 3; [ -f "$docs/tour.txt" ] && { echo "TOUR $1: finished"; return; }; done
+  echo "TOUR $1: DID NOT FINISH"; lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$K-tour-$1.png" >/dev/null 2>&1
+}
+trap 'cp ~/Library/Logs/DiagnosticReports/WinnickIO*.ips "$OUT/" 2>/dev/null' EXIT
+[ "$K" = ipad ] || tour plain
 shoot "$K" posts blank new clips clip record preview post connect
 # Again with the accessibility settings that change buttons most: Button Shapes and larger text.
 [ "$K" = ipad ] && exit 0
 lim 30 xcrun simctl spawn "$u" defaults write com.apple.Accessibility ButtonShapesEnabled -bool true
 lim 60 xcrun simctl shutdown "$u"; lim 60 xcrun simctl boot "$u"; lim 300 xcrun simctl bootstatus "$u" -b | tail -1
+tour shapes
 shoot "$K-shapes" posts blank clips clip record preview
 lim 30 xcrun simctl ui "$u" content_size accessibility-large
 shoot "$K-large" posts blank clips

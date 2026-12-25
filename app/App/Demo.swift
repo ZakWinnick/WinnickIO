@@ -1,6 +1,6 @@
 import Foundation
 
-/// Sample content for screenshots: launch with "-demo posts", "blank", "new", "post", "preview", "clips", "clip", "record" or "connect". Debug builds only.
+/// Sample content for screenshots: launch with "-demo posts", "blank", "new", "post", "preview", "clips", "clip", "record", "tour" or "connect". Debug builds only.
 enum Demo {
     #if DEBUG
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
@@ -50,6 +50,29 @@ enum Demo {
         let t = "Hung out in Pacifica for National Public Lands Day, doing a habitat restoration with the Bay Area Rivian Club and the Pacific Beach Coalition."
         return ["bluesky": Look(posts: [.init(text: t, count: 140, photos: 3)], whole: true, limit: 300), "mastodon": Look(posts: [.init(text: t.replacingOccurrences(of: "Club", with: "Club (https://bayarearivianclub.com/)"), count: 196, photos: 3)], whole: true, limit: 500)]
     }()
+    /// Opens every kind of page and leaves it again, three times over. Says so when it's done.
+    @MainActor static func tour(_ l: Library) async {
+        let nav = Navigator.shared
+        func visit(_ name: String, _ item: Navigator.Item, _ during: () -> Void = {}) async {
+            print("tour:", name)
+            nav.open = item
+            try? await Task.sleep(for: .seconds(1.2))
+            during()
+            try? await Task.sleep(for: .seconds(0.4))
+            nav.open = nil
+            try? await Task.sleep(for: .seconds(1))
+        }
+        for _ in 0..<3 {
+            await visit("empty", .draft(l.newDraft().id))
+            let words = l.newDraft().id
+            await visit("words", .draft(words)) { l.change(words) { $0.body = "Hello there" } }
+            for d in l.drafts where !d.isEmpty { await visit("draft", .draft(d.id)) }
+            for p in l.posts { await visit("post " + p.id, .post(p.id)) }
+        }
+        try? Data("done".utf8).write(to: URL.documentsDirectory.appending(path: "tour.txt"))
+        print("tour: done")
+    }
+
     /// The sample app never talks to the real site.
     private final class NoLine: URLProtocol {
         override class func canInit(with request: URLRequest) -> Bool { true }
