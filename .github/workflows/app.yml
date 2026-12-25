@@ -52,6 +52,18 @@ jobs:
           device="$(xcrun simctl list devices available | grep -oE '^ +iPhone 1[0-9][^(]*' | head -1 | xargs)"
           xcodebuild test-without-building -project WinnickIO.xcodeproj -scheme WinnickIO -destination "platform=iOS Simulator,name=$device" \
             -derivedDataPath .build 2>&1 | tee out/test.log | grep -E "✔|✘|error|Test run|TEST" || { tail -60 out/test.log; exit 1; }
+      - name: Tap through on iPhone and iPhone Duo
+        if: '!cancelled()'
+        timeout-minutes: 22
+        run: |
+          set -o pipefail
+          one="$(xcrun simctl list devices available | grep -oE '^ +iPhone 1[0-9][^(]*' | head -1 | xargs)"
+          t="$(xcrun simctl list devicetypes | grep -F 'iPhone Duo (com' | sed -E 's/.*\((com[^)]+)\).*/\1/')"
+          duo="$(xcrun simctl create 'Taps Duo' "$t")"
+          xcodebuild test -project WinnickIO.xcodeproj -scheme Taps -destination "platform=iOS Simulator,id=$duo" -destination "platform=iOS Simulator,name=$one" -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 2 \
+            -derivedDataPath .build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/taps.log | grep -E "Test Case.*(passed|failed)|error:|TEST" || { r=1; }
+          mkdir -p out/crashes; cp ~/Library/Logs/DiagnosticReports/WinnickIO*.ips out/crashes/ 2>/dev/null || true
+          exit ${r:-0}
       - name: Pack the apps
         if: '!cancelled()'
         run: |

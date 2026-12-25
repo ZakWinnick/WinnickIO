@@ -73,7 +73,16 @@ targets:
     sources: [Tests]
     settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: io.winnick.app.tests, GENERATE_INFOPLIST_FILE: YES } }
     dependencies: [{ target: WinnickIO }]
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings: { base: { PRODUCT_BUNDLE_IDENTIFIER: io.winnick.app.uitests, GENERATE_INFOPLIST_FILE: YES, TEST_TARGET_NAME: WinnickIO } }
+    dependencies: [{ target: WinnickIO }]
 schemes:
+  Taps:
+    build: { targets: { WinnickIO: [test], UITests: [test] } }
+    test: { targets: [UITests] }
   WinnickIO:
     build: { targets: { WinnickIO: all } }
     test: { targets: [Tests] }

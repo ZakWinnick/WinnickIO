@@ -8,6 +8,9 @@ enum Demo {
 
     @MainActor static func library(_ screen: String) -> Library {
         let l = Library(files: DraftFiles(root: URL.temporaryDirectory.appending(path: UUID().uuidString)), token: nil)
+        let c = URLSessionConfiguration.ephemeral
+        c.protocolClasses = [NoLine.self]
+        l.session = URLSession(configuration: c)
         guard screen != "connect" else { return l }
         func pic(_ n: String, _ alt: String, _ w: Int = 2000, _ h: Int = 1500) -> Photo { Photo(src: "/uploads/\(n).jpg", small: "/uploads/\(n)-s.jpg", w: w, h: h, alt: alt) }
         func post(_ id: String, _ day: String, _ body: String, _ photos: [Photo], title: String = "", to: [Crosspost] = []) -> Post {
@@ -47,6 +50,13 @@ enum Demo {
         let t = "Hung out in Pacifica for National Public Lands Day, doing a habitat restoration with the Bay Area Rivian Club and the Pacific Beach Coalition."
         return ["bluesky": Look(posts: [.init(text: t, count: 140, photos: 3)], whole: true, limit: 300), "mastodon": Look(posts: [.init(text: t.replacingOccurrences(of: "Club", with: "Club (https://bayarearivianclub.com/)"), count: 196, photos: 3)], whole: true, limit: 500)]
     }()
+    /// The sample app never talks to the real site.
+    private final class NoLine: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+        override func stopLoading() {}
+    }
     #else
     static let isOn = false
     #endif

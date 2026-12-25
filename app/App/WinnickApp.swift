@@ -108,7 +108,7 @@ private struct Detail: View {
         switch nav.open {
         case .draft(let id):
             if let d = library.draft(id) {
-                if d.goal == .publish { SendingView(id: id) } else { Composer(id: id, starting: d.isEmpty && (!Demo.isOn || Demo.screen == "blank")).id(id) }
+                if d.goal == .publish { SendingView(id: id) } else { Composer(id: id, starting: d.isEmpty).id(id) }
             } else if library.post(id) != nil {
                 PostView(id: id).id(id) // It just went out.
             } else { nothing }
