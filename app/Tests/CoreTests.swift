@@ -151,7 +151,8 @@ struct PhotoTests {
         let a = info(p.full), b = info(p.small)
         #expect(a[kCGImagePropertyGPSDictionary] == nil && b[kCGImagePropertyGPSDictionary] == nil)
         #expect((a[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
-        #expect(b[kCGImagePropertyPixelWidth] as! Int <= 1000 && b[kCGImagePropertyPixelHeight] as! Int <= 1400 && p.small.count < 900_000)
+        let w = b[kCGImagePropertyPixelWidth] as! Int, h = b[kCGImagePropertyPixelHeight] as! Int
+        #expect(w <= 1000 && h <= 1400 && p.small.count < 900_000)
     }
     @Test func smallPhotosStaySmall() throws { let p = try Prepared.make(picture(300, 200)); #expect(p.w == 300 && p.h == 200) }
     @Test func rejectsOtherFiles() { #expect(throws: Prepared.Unreadable.self) { try Prepared.make(Data("nope".utf8)) } }
