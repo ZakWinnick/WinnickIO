@@ -20,8 +20,8 @@ export const PROJECTS = [
   ]],
   ['Apps', [
     ['RivSpotter', 'Web App', 'Find Rivian locations: chargers, Spaces, service, and more.', [['Visit the Site', 'https://rivspotter.com']]],
-    ['Overlook', 'Charge Management System', 'The software that runs the chargers.', [['Visit the Site', 'https://overlookcms.com']]],
     ['Code to Adventure', 'Web App', 'A community-run directory of Rivian referral codes. It picks one at random.', [['Visit the Site', 'https://codetoadventure.com']]],
+    ['Overlook', 'Charge Management System', 'The software that runs the chargers.', [['Visit the Site', 'https://overlookcms.com']]],
   ]],
   ['Community', [
     ['Bay Area Rivian Club', () => (Date.now() < Date.parse('2027-01-01T08:00:00Z') ? 'Incoming President' : 'President'), 'The Bay Area chapter of Rivian Clubs of America.', [['Visit the Site', 'https://bayarearivianclub.com']]],
