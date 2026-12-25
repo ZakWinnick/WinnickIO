@@ -181,14 +181,15 @@ const feedHtml = (p, site) => abs(p.html + p.clips.map((c) => (c.type === 'video
 
 const mime = (c) => (c.type === 'video' ? 'video/mp4' : c.src.endsWith('.mp3') ? 'audio/mpeg' : 'audio/mp4');
 
+// The body goes out twice: IFTTT, which posts the feed to X, only finds photos in content:encoded.
 export function rss(env, list) {
   const s = env.SITE_URL;
   const cdata = (t) => `<![CDATA[${t.replace(/]]>/g, ']]]]><![CDATA[>')}]]>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel>
 <title>Zak Winnick</title><link>${s}/</link><description>Posts and photos by Zak Winnick.</description><language>en</language>
 <atom:link href="${s}/feed.xml" rel="self" type="application/rss+xml"/>
-${list.map((p) => `<item>${p.title ? `<title>${esc(p.title)}</title>` : ''}<link>${s}${p.path}</link><guid isPermaLink="false">${esc(p.guid || s + p.path)}</guid><pubDate>${new Date(p.published_at).toUTCString()}</pubDate><description>${cdata(feedHtml(p, s))}</description>${p.clips[0] ? `<enclosure url="${s}${esc(p.clips[0].src)}" length="${p.clips[0].bytes}" type="${mime(p.clips[0])}"/>` : ''}</item>`).join('\n')}
+${list.map((p) => `<item>${p.title ? `<title>${esc(p.title)}</title>` : ''}<link>${s}${p.path}</link><guid isPermaLink="false">${esc(p.guid || s + p.path)}</guid><pubDate>${new Date(p.published_at).toUTCString()}</pubDate><description>${cdata(feedHtml(p, s))}</description><content:encoded>${cdata(feedHtml(p, s))}</content:encoded>${p.clips[0] ? `<enclosure url="${s}${esc(p.clips[0].src)}" length="${p.clips[0].bytes}" type="${mime(p.clips[0])}"/>` : ''}</item>`).join('\n')}
 </channel></rss>`;
 }
 export const jsonFeed = (env, list) => ({
