@@ -34,7 +34,7 @@ export const BIO = {
   lead: 'I live in Napa and run two companies: Current Mile, an EV charging network, and Westridge, a private aircraft charter brokerage.',
   rest: [
     'Before that, I spent 15 years in hotels, mostly in Las Vegas and Nashville. I worked the front desk, guest relations, and IT. I’ve also done IT for a few tech companies.',
-    'Most of my free time goes to EVs. I run NorCal EVs and I’m on the board of the Bay Area Rivian Club. I also talk about them on YouTube and my podcast, Ground Loop.',
+    'Most of my free time goes to EVs. I run NorCal EVs and I’m on the board of the Bay Area Rivian Club. I also talk about EVs on YouTube and my podcast, Ground Loop.',
   ],
 };
 export const EMAIL = 'hello@currentheading.com';
