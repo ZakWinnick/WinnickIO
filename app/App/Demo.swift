@@ -1,6 +1,6 @@
 import Foundation
 
-/// Sample content for screenshots: launch with "-demo posts", "new", "post", "preview", "clips", "clip", "record" or "connect". Debug builds only.
+/// Sample content for screenshots: launch with "-demo posts", "blank", "new", "post", "preview", "clips", "clip", "record" or "connect". Debug builds only.
 enum Demo {
     #if DEBUG
     static var screen: String? { UserDefaults.standard.string(forKey: "demo") }
@@ -26,6 +26,7 @@ enum Demo {
             d.photos = []; d.label = ""
             d.clips = [film, voice].map { DraftClip(type: $0.type, w: $0.w, h: $0.h, seconds: $0.seconds, bytes: $0.bytes, alt: $0.alt, poster: $0.poster, remote: $0) }
         }
+        if screen == "blank" { d = Draft(services: [.bluesky, .mastodon]) }
         let sent = [Crosspost(service: "bluesky", status: "sent", url: "https://bsky.app"), Crosspost(service: "mastodon", status: "failed", error: "Couldn’t connect. Trying again soon.")]
         l.fill(posts: [
             post("ig-1", "2026-12-10", "It was a good dAIy…", [pic("2026/ig-18105266117425529", "Rivian Autonomy and AI Day badge"), pic("2026/ig-18105471137386472", "The crowd in front of the stage"), pic("2026/ig-17996362269115538", "Ice cream under the redwoods")]),
@@ -35,7 +36,7 @@ enum Demo {
             post("ig-5", "2026-06-19", "New windshield, courtesy of [@nexautous](https://www.instagram.com/nexautous/)! Special shoutout to Keith and Tyler!", [pic("2026/ig-17884907439603388", "Red Rivian R1T outside Nex Automotive")]),
             Post(id: "sample-6", title: "", label: nil, body: "The Valley, tonight.", photos: [], tags: [], status: "published", crosspost: [], publishedAt: try! Date("2026-06-10T20:00:00Z", strategy: .iso8601), updatedAt: .now, url: API.site, crossposts: [], clipList: [film, voice]),
         ], drafts: [d], accounts: Accounts(bluesky: .init(connected: true, handle: "winnick.io"), mastodon: .init(connected: true, handle: "zakwinnick@mastodon.social")))
-        Navigator.shared.open = switch screen { case "new", "preview", "clips", "record": .draft(d.id); case "clip": .post("sample-6"); case "post": .post("sample-3"); default: nil }
+        Navigator.shared.open = switch screen { case "blank", "new", "preview", "clips", "record": .draft(d.id); case "clip": .post("sample-6"); case "post": .post("sample-3"); default: nil }
         return l
     }
     static let looks: [String: Look] = {

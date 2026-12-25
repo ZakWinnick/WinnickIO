@@ -68,7 +68,7 @@ jobs:
     needs: build
     if: "!cancelled() && github.ref != 'refs/heads/main'"
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     continue-on-error: true
     strategy: { fail-fast: false, matrix: { device: [iphone, ipad, duo, mac] } }
     steps:

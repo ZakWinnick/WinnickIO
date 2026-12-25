@@ -16,7 +16,18 @@ u="$(lim 60 xcrun simctl create "wio $K" "$t")" || exit 1
 lim 60 xcrun simctl boot "$u"; lim 420 xcrun simctl bootstatus "$u" -b | tail -1
 lim 30 xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
 lim 180 xcrun simctl install "$u" "$APP" || exit 1
-for s in posts new clips clip record preview post connect; do
-  lim 60 xcrun simctl launch --terminate-running-process "$u" $ID -demo $s >/dev/null || echo "launch $s failed"; sleep 10
-  lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$K-$s.png" >/dev/null 2>&1 && echo "$K-$s"
-done
+shoot() { # name prefix, then screens
+  p="$1"; shift
+  for s in "$@"; do
+    lim 60 xcrun simctl launch --terminate-running-process "$u" $ID -demo $s >/dev/null || echo "launch $s failed"; sleep 10
+    lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$p-$s.png" >/dev/null 2>&1 && echo "$p-$s"
+  done
+}
+shoot "$K" posts blank new clips clip record preview post connect
+# Again with the accessibility settings that change buttons most: Button Shapes and larger text.
+[ "$K" = ipad ] && exit 0
+lim 30 xcrun simctl spawn "$u" defaults write com.apple.Accessibility ButtonShapesEnabled -bool true
+lim 60 xcrun simctl shutdown "$u"; lim 60 xcrun simctl boot "$u"; lim 300 xcrun simctl bootstatus "$u" -b | tail -1
+shoot "$K-shapes" posts blank clips clip record preview
+lim 30 xcrun simctl ui "$u" content_size accessibility-large
+shoot "$K-large" posts blank clips

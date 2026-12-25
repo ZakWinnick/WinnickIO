@@ -26,6 +26,7 @@ struct Composer: View {
     init(id: String, starting: Bool) { self.id = id; self.starting = starting }
 
     private var draft: Draft { library.draft(id) ?? Draft() }
+    private var ready: Bool { !draft.isEmpty && adding == 0 }
     private func bind<T>(_ key: WritableKeyPath<Draft, T>) -> Binding<T> {
         Binding(get: { draft[keyPath: key] }, set: { v in library.change(id) { $0[keyPath: key] = v } })
     }
@@ -75,7 +76,7 @@ struct Composer: View {
         }
         .task(id: draft) {
             #if DEBUG
-            if Demo.isOn { looks = Demo.looks; looking = Demo.screen == "preview"; recording = Demo.screen == "record"; return }
+            if Demo.isOn { looks = Demo.screen == "blank" ? [:] : Demo.looks; looking = Demo.screen == "preview"; recording = Demo.screen == "record"; return }
             #endif
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, let l = await library.looks(draft), !Task.isCancelled else { return }
@@ -280,16 +281,21 @@ struct Composer: View {
         ToolbarSpacer(.flexible)
         #endif
         ToolbarItem(placement: .primaryAction) {
-            Button { library.publish(id) } label: { Text(draft.live ? "Update" : "Publish").font(.text(16, .bold)).foregroundStyle(Theme.bg) }
+            Button { library.publish(id) } label: { Text(draft.live ? "Update" : "Publish").font(.text(16, .bold)).foregroundStyle(ready ? Theme.bg : Theme.dim) }
                 .keyboardShortcut(.return, modifiers: .command).buttonStyle(.glassProminent).tint(Theme.accent)
-                .disabled(draft.isEmpty || adding > 0)
+                .disabled(!ready)
         }
     }
 
     #if os(iOS)
     private func bar(_ roomy: Bool) -> some View {
-        // On narrower iPhones, Preview becomes just its icon.
-        ViewThatFits(in: .horizontal) { buttons(roomy, words: true); buttons(roomy, words: false) }
+        // On narrower screens, Preview becomes just its icon. If even that won't fit, the row scrolls.
+        ViewThatFits(in: .horizontal) {
+            buttons(roomy, words: true)
+            buttons(roomy, words: false)
+            ScrollView(.horizontal) { buttons(roomy, words: false) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        }
+            .menuStyle(.button).buttonStyle(BarButton()).clipShape(.capsule)
             .foregroundStyle(Theme.ink).padding(.horizontal, 6).frame(maxWidth: 560, minHeight: 56)
             .glassEffect(.regular.interactive(), in: .capsule).padding(.horizontal, 12).padding(.bottom, 8)
     }

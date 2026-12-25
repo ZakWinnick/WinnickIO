@@ -46,7 +46,7 @@ struct SharePage: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { if let id, draft.goal == nil { library.discard(id) }; close() } }
                 if library.token != nil && !sent && draft.goal == nil {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Publish") { publish() }.font(.text(16, .bold)).buttonStyle(.glassProminent).tint(Theme.accent).foregroundStyle(Theme.bg).disabled(loading || draft.isEmpty)
+                        Button("Publish") { publish() }.font(.text(16, .bold)).buttonStyle(.glassProminent).tint(Theme.accent).foregroundStyle(loading || draft.isEmpty ? Theme.dim : Theme.bg).disabled(loading || draft.isEmpty)
                     }
                 }
             }

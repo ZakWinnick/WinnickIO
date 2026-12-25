@@ -108,7 +108,7 @@ private struct Detail: View {
         switch nav.open {
         case .draft(let id):
             if let d = library.draft(id) {
-                if d.goal == .publish { SendingView(id: id) } else { Composer(id: id, starting: d.isEmpty && !Demo.isOn).id(id) }
+                if d.goal == .publish { SendingView(id: id) } else { Composer(id: id, starting: d.isEmpty && (!Demo.isOn || Demo.screen == "blank")).id(id) }
             } else if library.post(id) != nil {
                 PostView(id: id).id(id) // It just went out.
             } else { nothing }
@@ -122,6 +122,18 @@ private struct Detail: View {
             Text("Nothing Open").font(.head(24)).foregroundStyle(Theme.ink)
             Button("New Post") { nav.wantsNewPost = true }.buttonStyle(MainButton())
         }
+    }
+}
+
+/// The icons in the writing toolbar. With Button Shapes on, the system pads its own buttons so much that a row of them
+/// runs off the screen, so these draw a shape that fits inside the space they already have.
+struct BarButton: ButtonStyle {
+    @Environment(\.accessibilityShowButtonShapes) private var shapes
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background { if shapes { Capsule().fill(Theme.ink.opacity(0.16)).padding(.horizontal, 2).padding(.vertical, 3) } }
+            .opacity(enabled ? (configuration.isPressed ? 0.5 : 1) : 0.4).contentShape(.rect)
     }
 }
 
