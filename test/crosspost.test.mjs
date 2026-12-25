@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 
 const out = new URL('./.build.mjs', import.meta.url).pathname;
 await build({ stdin: { contents: "export * from './src/crosspost.js'; export * from './src/util.js'; export * from './src/sync.js'; export { stripJpeg } from './src/api.js';", resolveDir: new URL('..', import.meta.url).pathname }, bundle: true, format: 'esm', platform: 'node', outfile: out });
-const { compose, facets, count, recordKey, htmlToText, parseYouTube, stripJpeg, slugify, captionToMarkdown, syncInstagram } = await import(out);
+const { compose, facets, count, recordKey, htmlToText, parseYouTube, stripJpeg, slugify, captionToMarkdown, syncInstagram, newTabs } = await import(out);
 rmSync(out);
 const S = 'https://winnick.io';
 const post = (o) => ({ title: '', html: '', photos: [], path: '/2026/12/25/hello.html', ...o });
@@ -66,4 +66,10 @@ test('slugs', () => assert.equal(slugify('Rico’s “Bark” Mitzvah, Café!'),
 test('captions stay literal and names become links', () => {
   assert.equal(captionToMarkdown('Thanks @nexautous! 5*5 _ok_\n# not a heading zak@winnick.io'), 'Thanks [@nexautous](https://www.instagram.com/nexautous/)! 5\\*5 \\_ok\\_\n\\# not a heading zak@winnick.io');
   assert.equal(captionToMarkdown('@a_b.c.'), '[@a\\_b.c](https://www.instagram.com/a_b.c/).');
+});
+test('only links that leave the site open in a new tab', () => {
+  for (const h of ['/about', '#main', 'mailto:a@b.co', 'https://winnick.io/feed.xml', 'https://www.zakwinnick.com/x']) assert.equal(newTabs(`<a href="${h}">x</a>`), `<a href="${h}">x</a>`);
+  assert.equal(newTabs('<a class="btn" href="https://a.co/?u=winnick.io">x</a>'), '<a target="_blank" rel="noopener" class="btn" href="https://a.co/?u=winnick.io">x</a>');
+  assert.equal(newTabs('<a href="https://a.co" rel="me" target="_self">x</a>'), '<a target="_blank" rel="me noopener" href="https://a.co">x</a>');
+  assert.equal(newTabs('<article><a href="https://winnick.io.evil.co">x</a>'), '<article><a target="_blank" rel="noopener" href="https://winnick.io.evil.co">x</a>');
 });

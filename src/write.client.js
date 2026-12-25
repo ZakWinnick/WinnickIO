@@ -134,7 +134,7 @@ let offset = 0;
 const STATUS = { sent: 'Posted', failed: 'Failed', held: 'Held (Test Site)', sending: 'Sending' };
 function item(p) {
   const plain = p.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  const status = p.crossposts.map((c) => el('span', {}, `${ALL[c.service]}: `, c.url ? el('a', { href: c.url, textContent: STATUS[c.status] }) : STATUS[c.status], c.status === 'failed' ? ` (${c.error}) ` : ' '));
+  const status = p.crossposts.map((c) => el('span', {}, `${ALL[c.service]}: `, c.url ? el('a', { href: c.url, target: '_blank', rel: 'noopener', textContent: STATUS[c.status] }) : STATUS[c.status], c.status === 'failed' ? ` (${c.error}) ` : ' '));
   const retry = p.crossposts.filter((c) => c.status === 'failed').map((c) => c.service);
   const n = el('div', { className: 'item' },
     el('h3', { textContent: p.title || plain.slice(0, 90) || p.label || 'Photo' }),

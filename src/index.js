@@ -1,4 +1,4 @@
-import { json, HttpError } from './util.js';
+import { json, HttpError, newTabs } from './util.js';
 import { cookie, setCookie, sign, open, sameCode, passkeyRoute, signedIn } from './auth.js';
 import { feed, posts, postByPath, crosspostsFor } from './db.js';
 import { mastodonFinish } from './crosspost.js';
@@ -17,7 +17,7 @@ const SECURITY = {
 const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#141312" d="M0 0h64v64H0z"/><path fill="none" stroke="#F0763F" stroke-width="8" stroke-linejoin="bevel" d="M9 18l11 30 12-26 12 26 11-30"/></svg>';
 
 const text = (body, type, cache, extra) => new Response(body, { headers: { 'content-type': type + '; charset=utf-8', 'cache-control': cache, ...extra } });
-const html = (body, status = 200, cache = 'public, max-age=60') => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': cache } });
+const html = (body, status = 200, cache = 'public, max-age=60') => new Response(newTabs(body), { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': cache } });
 const go = (to, status = 301) => new Response(null, { status, headers: { location: to } });
 
 async function file(req, env, key) {

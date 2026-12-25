@@ -62,3 +62,14 @@ export const sha256 = async (d) => new Uint8Array(await crypto.subtle.digest('SH
 
 export const json = (data, status = 200, headers = {}) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers } });
 export class HttpError extends Error { constructor(status, message) { super(message); this.status = status; } }
+
+// Links that leave the site open in a new tab. Applied to every page on its way out, so links in posts are covered too.
+const OWN = /^(www\.)?(winnick\.io|zakwinnick\.com)$/i;
+export const newTabs = (html) => html.replace(/<a\s[^>]*>/gi, (tag) => {
+  const href = tag.match(/\shref=["']((?:https?:)?\/\/[^"']+)["']/i);
+  let host = '';
+  try { host = href && new URL(href[1], 'https://winnick.io').hostname; } catch { /* a broken address stays as it is */ }
+  if (!host || OWN.test(host)) return tag;
+  const rel = (tag.match(/\srel=["']([^"']*)["']/i)?.[1] || '').split(/\s+/).filter((r) => r && r !== 'noopener');
+  return '<a target="_blank" rel="' + [...rel, 'noopener'].join(' ') + '"' + tag.replace(/\s(target|rel)=["'][^"']*["']/gi, '').slice(2);
+});
