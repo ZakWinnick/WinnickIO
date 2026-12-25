@@ -14,20 +14,38 @@ struct PostList: View {
         return q.isEmpty || words.contains { $0.localizedStandardContains(q) }
     }
 
-    var body: some View {
+    /// On iPad the system outlines the chosen row in blue, so there the rows open posts themselves.
+    @ViewBuilder private func list<C: View>(@ViewBuilder _ rows: () -> C) -> some View {
         @Bindable var nav = nav
-        List(selection: $nav.open) {
+        #if os(iOS)
+        if wide { List { rows() } } else { List(selection: $nav.open) { rows() } }
+        #else
+        List(selection: $nav.open) { rows() }
+        #endif
+    }
+    @ViewBuilder private func opens<V: View>(_ item: Navigator.Item, _ v: V) -> some View {
+        #if os(iOS)
+        if wide {
+            Button { nav.open = item } label: { v.contentShape(.rect) }.buttonStyle(.plain).accessibilityAddTraits(nav.open == item ? .isSelected : [])
+        } else { v.tag(item) }
+        #else
+        v.tag(item)
+        #endif
+    }
+
+    var body: some View {
+        list {
             ForEach(library.drafts.filter { hit($0.title, $0.body) && !($0.isEmpty && nav.open != .draft($0.id)) }) { d in
-                DraftRow(draft: d).tag(Navigator.Item.draft(d.id)).row(wide, nav.open == .draft(d.id))
+                opens(.draft(d.id), DraftRow(draft: d)).row(wide, nav.open == .draft(d.id))
                     .swipeActions { Button("Delete", role: .destructive) { remove(d) } }
                     .contextMenu { Button("Delete Draft", role: .destructive) { remove(d) } }
             }
             ForEach(library.siteDrafts.filter { p in hit(p.title, p.body) && library.draft(p.id) == nil }) { p in
-                SavedDraftRow(post: p).tag(Navigator.Item.post(p.id)).row(wide, nav.open == .post(p.id))
+                opens(.post(p.id), SavedDraftRow(post: p)).row(wide, nav.open == .post(p.id))
                     .swipeActions { Button("Delete", role: .destructive) { deleting = p } }
             }
             ForEach(library.posts.filter { hit($0.title, $0.body, $0.label ?? "") }) { p in
-                PostRow(post: p, wide: wide).tag(Navigator.Item.post(p.id)).row(wide, nav.open == .post(p.id))
+                opens(.post(p.id), PostRow(post: p, wide: wide)).row(wide, nav.open == .post(p.id))
                     .contextMenu {
                         Button("Edit") { nav.open = .draft(library.edit(p).id) }
                         ShareLink("Share", item: p.url)
@@ -39,7 +57,9 @@ struct PostList: View {
             }
         }
         .listStyle(.plain).scrollContentBackground(.hidden).focusEffectDisabled()
+        #if os(macOS)
         .background(PlainSelection())
+        #endif
         .background(wide ? Theme.side : Theme.bg)
         .overlay {
             if library.posts.isEmpty && library.drafts.isEmpty && !library.isLoading {
@@ -202,27 +222,5 @@ private struct PlainSelection: NSViewRepresentable {
 }
 private extension NSView {
     var firstTable: NSTableView? { (self as? NSTableView) ?? subviews.lazy.compactMap(\.firstTable).first }
-}
-#endif
-#if os(iOS)
-/// Takes the keyboard's blue outline off the open row, which already has a highlight.
-private struct PlainSelection: UIViewRepresentable {
-    final class Finder: UIView {
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            DispatchQueue.main.async { [weak self] in
-                var v = self?.superview
-                while let x = v {
-                    if let c = x.firstList { c.allowsFocus = false; return }
-                    v = x.superview
-                }
-            }
-        }
-    }
-    func makeUIView(context: Context) -> Finder { let f = Finder(); f.isUserInteractionEnabled = false; return f }
-    func updateUIView(_ v: Finder, context: Context) {}
-}
-private extension UIView {
-    var firstList: UICollectionView? { (self as? UICollectionView) ?? subviews.lazy.compactMap(\.firstList).first }
 }
 #endif
