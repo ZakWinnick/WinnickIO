@@ -49,11 +49,14 @@ struct ServiceToggle: View {
     var detail: String?
     @Binding var on: Bool
     var body: some View {
-        Toggle(isOn: $on) {
+        HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(service.name).font(.text(16)).foregroundStyle(Theme.ink)
                 if let detail { Text(detail).font(.text(14, .regular, .footnote)).foregroundStyle(Theme.dim) }
             }
+            .accessibilityHidden(true)
+            Spacer(minLength: 0)
+            Toggle(isOn: $on) { Text(service.name) }.labelsHidden().accessibilityValue(detail ?? "")
         }
         .toggleStyle(.switch).tint(Theme.accent).padding(.vertical, 6)
     }

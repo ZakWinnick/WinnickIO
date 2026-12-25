@@ -6,12 +6,8 @@ struct PostList: View {
     @State private var search = ""
     @State private var showSettings = false
     @State private var deleting: Post?
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var width
-    private var wide: Bool { width == .regular }
-    #else
-    private let wide = true
-    #endif
+    /// Beside the open post, rather than on its own. Rows are smaller then.
+    var wide: Bool
 
     private func hit(_ words: String...) -> Bool {
         let q = search.trimmingCharacters(in: .whitespaces)
@@ -22,16 +18,16 @@ struct PostList: View {
         @Bindable var nav = nav
         List(selection: $nav.open) {
             ForEach(library.drafts.filter { hit($0.title, $0.body) && !($0.isEmpty && nav.open != .draft($0.id)) }) { d in
-                DraftRow(draft: d).tag(Navigator.Item.draft(d.id)).row(wide)
+                DraftRow(draft: d).tag(Navigator.Item.draft(d.id)).row(wide, nav.open == .draft(d.id))
                     .swipeActions { Button("Delete", role: .destructive) { remove(d) } }
                     .contextMenu { Button("Delete Draft", role: .destructive) { remove(d) } }
             }
             ForEach(library.siteDrafts.filter { p in hit(p.title, p.body) && library.draft(p.id) == nil }) { p in
-                SavedDraftRow(post: p).tag(Navigator.Item.post(p.id)).row(wide)
+                SavedDraftRow(post: p).tag(Navigator.Item.post(p.id)).row(wide, nav.open == .post(p.id))
                     .swipeActions { Button("Delete", role: .destructive) { deleting = p } }
             }
             ForEach(library.posts.filter { hit($0.title, $0.body, $0.label ?? "") }) { p in
-                PostRow(post: p, wide: wide).tag(Navigator.Item.post(p.id)).row(wide)
+                PostRow(post: p, wide: wide).tag(Navigator.Item.post(p.id)).row(wide, nav.open == .post(p.id))
                     .contextMenu {
                         Button("Edit") { nav.open = .draft(library.edit(p).id) }
                         ShareLink("Share", item: p.url)
@@ -42,7 +38,10 @@ struct PostList: View {
                 ProgressView().frame(maxWidth: .infinity).row(wide).task { await library.loadOlder() }
             }
         }
-        .listStyle(.plain).scrollContentBackground(.hidden)
+        .listStyle(.plain).scrollContentBackground(.hidden).focusEffectDisabled()
+        #if os(macOS)
+        .background(PlainSelection())
+        #endif
         .background(wide ? Theme.side : Theme.bg)
         .overlay {
             if library.posts.isEmpty && library.drafts.isEmpty && !library.isLoading {
@@ -51,7 +50,11 @@ struct PostList: View {
         }
         .navigationTitle("Posts")
         .refreshable { await library.refresh() }
+        #if os(macOS)
+        .searchable(text: $search, placement: .sidebar, prompt: "Search")
+        #else
         .searchable(text: $search, prompt: "Search")
+        #endif
         .toolbar { tools }
         .sheet(isPresented: $showSettings) { NavigationStack { SettingsView() }.preferredColorScheme(.dark) }
         .confirmationDialog("Delete This Post?", isPresented: .init(get: { deleting != nil }, set: { if !$0 { deleting = nil } }), titleVisibility: .visible, presenting: deleting) { p in
@@ -68,9 +71,10 @@ struct PostList: View {
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
         #if os(iOS)
-        ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "slider.horizontal.3") { showSettings = true } }
+        ToolbarItem(placement: .largeTitle) { Text("Posts").font(.head(38, .largeTitle)).tracking(-1).foregroundStyle(Theme.ink).frame(maxWidth: .infinity, alignment: .leading) }
+        ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "slider.horizontal.3") { showSettings = true }.tint(Theme.ink) }
         if wide {
-            ToolbarItem(placement: .topBarTrailing) { Button("New Post", systemImage: "plus") { nav.wantsNewPost = true } }
+            ToolbarItem(placement: .topBarTrailing) { Button("New Post", systemImage: "plus") { nav.wantsNewPost = true }.tint(Theme.ink) }
         } else {
             DefaultToolbarItem(kind: .search, placement: .bottomBar)
             ToolbarSpacer(.flexible, placement: .bottomBar)
@@ -86,10 +90,10 @@ struct PostList: View {
 }
 
 private extension View {
-    func row(_ wide: Bool) -> some View {
+    func row(_ wide: Bool, _ open: Bool = false) -> some View {
         listRowSeparatorTint(Theme.line).listRowSeparator(wide ? .hidden : .visible)
             .listRowInsets(.init(top: wide ? 9 : 16, leading: wide ? 14 : 20, bottom: wide ? 9 : 16, trailing: wide ? 14 : 20))
-            .listRowBackground(Color.clear)
+            .listRowBackground(RoundedRectangle(cornerRadius: 14).fill(wide && open ? Theme.raised : .clear).padding(.horizontal, wide ? 6 : 0))
     }
 }
 
@@ -179,3 +183,26 @@ private struct PostRow: View {
         }
     }
 }
+
+#if os(macOS)
+/// Turns off the table's own highlight, so rows can draw a softer one. Arrow keys still work.
+private struct PlainSelection: NSViewRepresentable {
+    final class Finder: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            DispatchQueue.main.async { [weak self] in
+                var v = self?.superview
+                while let x = v {
+                    if let t = x.firstTable { t.selectionHighlightStyle = .none; return }
+                    v = x.superview
+                }
+            }
+        }
+    }
+    func makeNSView(context: Context) -> Finder { Finder() }
+    func updateNSView(_ v: Finder, context: Context) {}
+}
+private extension NSView {
+    var firstTable: NSTableView? { (self as? NSTableView) ?? subviews.lazy.compactMap(\.firstTable).first }
+}
+#endif

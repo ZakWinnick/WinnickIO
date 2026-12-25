@@ -30,6 +30,9 @@ import SwiftUI
         RootView()
             .environment(library).environment(nav)
             .preferredColorScheme(.dark).tint(Theme.link)
+            #if os(macOS) && DEBUG
+            .onAppear { if Demo.isOn { NSApp.activate(ignoringOtherApps: true) } }
+            #endif
             .onChange(of: phase) { _, now in
                 guard !Demo.isOn else { return }
                 if now == .active { Task { await library.refresh() } }
@@ -57,16 +60,23 @@ import SwiftUI
 struct RootView: View {
     @Environment(Library.self) private var library
     @Environment(Navigator.self) private var nav
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var width
+    private var wide: Bool { width == .regular }
+    #else
+    private let wide = true
+    #endif
 
     var body: some View {
-        @Bindable var nav = nav
-        @Bindable var library = library
         Group {
             if library.token == nil { ConnectView() } else {
                 NavigationSplitView {
-                    PostList().navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
+                    PostList(wide: wide).navigationSplitViewColumnWidth(min: 280, ideal: 330, max: 420)
                 } detail: {
                     Detail().frame(maxWidth: .infinity, maxHeight: .infinity).background(Theme.bg)
+                        #if os(macOS)
+                        .toolbar(removing: .title)
+                        #endif
                 }
                 .navigationSplitViewStyle(.balanced)
             }

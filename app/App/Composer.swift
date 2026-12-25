@@ -232,23 +232,19 @@ struct Composer: View {
     // MARK: Tools
 
     @ToolbarContentBuilder private var tools: some ToolbarContent {
-        ToolbarItem(placement: .confirmationAction) {
-            Button(draft.live ? "Update" : "Publish") { library.publish(id) }
-                .font(.text(16, .bold)).keyboardShortcut(.return, modifiers: .command)
-                #if os(iOS)
-                .buttonStyle(.glassProminent).tint(Theme.accent).foregroundStyle(Theme.bg)
-                #else
-                .buttonStyle(.borderedProminent).tint(Theme.accent).foregroundStyle(Theme.bg)
-                #endif
-                .disabled(draft.isEmpty || adding > 0)
-        }
         #if os(macOS)
         ToolbarItemGroup {
             Button("Bold", systemImage: "bold") { handle.wrap("**", "**") }.keyboardShortcut("b")
             Button("Italic", systemImage: "italic") { handle.wrap("*", "*") }.keyboardShortcut("i")
             Button("Link", systemImage: "link") { startLink() }.keyboardShortcut("k")
         }
+        ToolbarSpacer(.fixed)
         #endif
+        ToolbarItem(placement: .primaryAction) {
+            Button { library.publish(id) } label: { Text(draft.live ? "Update" : "Publish").font(.text(16, .bold)).foregroundStyle(Theme.bg) }
+                .keyboardShortcut(.return, modifiers: .command).buttonStyle(.glassProminent).tint(Theme.accent)
+                .disabled(draft.isEmpty || adding > 0)
+        }
     }
 
     #if os(iOS)

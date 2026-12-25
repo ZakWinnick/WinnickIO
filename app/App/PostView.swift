@@ -134,7 +134,7 @@ struct PostView: View {
                 Button("Edit", systemImage: "pencil") { nav.open = .draft(library.edit(p).id) }
                 if !p.isDraft { ShareLink("Share", item: p.url) }
                 Button("Delete", systemImage: "trash", role: .destructive) { deleting = true }
-            } label: { Label("More", systemImage: "ellipsis") }
+            } label: { Label("More", systemImage: "ellipsis") }.tint(Theme.ink).menuIndicator(.hidden)
         }
     }
 }
