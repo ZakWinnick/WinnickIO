@@ -288,24 +288,31 @@ struct Composer: View {
 
     #if os(iOS)
     private func bar(_ roomy: Bool) -> some View {
+        // On narrower iPhones, Preview becomes just its icon.
+        ViewThatFits(in: .horizontal) { buttons(roomy, words: true); buttons(roomy, words: false) }
+            .foregroundStyle(Theme.ink).padding(.horizontal, 6).frame(maxWidth: 560, minHeight: 56)
+            .glassEffect(.regular.interactive(), in: .capsule).padding(.horizontal, 12).padding(.bottom, 8)
+    }
+    private func buttons(_ roomy: Bool, words: Bool) -> some View {
         HStack(spacing: 0) {
             Menu {
                 Button("Photo Library", systemImage: "photo.on.rectangle") { pickPhotos = true }
                 Button("Files", systemImage: "folder") { importFiles = true }
                 if UIPasteboard.general.hasImages { Button("Paste", systemImage: "doc.on.clipboard") { paste() } }
             } label: { icon("photo", "Add Photos or Video") } primaryAction: { pickPhotos = true }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { camera = true } label: { icon("camera", "Take a Photo or Video") } }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) || Demo.isOn { Button { camera = true } label: { icon("camera", "Take a Photo or Video") } }
             Button { recording = true } label: { icon("mic", "Record a Voice Note") }
             Button { startLink() } label: { icon("link", "Add a Link") }
             Button { handle.wrap("**", "**") } label: { icon("bold", "Bold") }.keyboardShortcut("b")
             Button { handle.wrap("*", "*") } label: { icon("italic", "Italic") }.keyboardShortcut("i")
             Spacer(minLength: 0)
             if !roomy && !draft.live {
-                Button { looking = true } label: { Label("Preview", systemImage: "eye").font(.text(15, .semibold)).padding(.horizontal, 14).frame(minHeight: 44) }.disabled(looks.isEmpty)
+                Button { looking = true } label: {
+                    if words { Label("Preview", systemImage: "eye").font(.text(15, .semibold)).fixedSize().padding(.horizontal, 14).frame(minHeight: 44) } else { icon("eye", "Preview") }
+                }
+                .disabled(looks.isEmpty)
             }
         }
-        .foregroundStyle(Theme.ink).padding(.horizontal, 6).frame(maxWidth: 560, minHeight: 56)
-        .glassEffect(.regular.interactive(), in: .capsule).padding(.horizontal, 12).padding(.bottom, 8)
     }
     private func icon(_ name: String, _ label: String) -> some View {
         Image(systemName: name).font(.system(size: 19)).frame(width: 46, height: 46).contentShape(.rect).accessibilityLabel(label)
