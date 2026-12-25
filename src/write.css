@@ -22,7 +22,7 @@ textarea{display:block;resize:vertical;min-height:180px;font-size:19px}
 fieldset{border:0;padding:0;margin:28px 0 0}
 .check{display:flex;align-items:center;gap:12px;min-height:44px;cursor:pointer}.check input{width:22px;height:22px;accent-color:var(--hot);margin:0}.check small{margin-left:auto}.check small.bad{color:var(--hot);font-weight:600}
 details{margin-top:20px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}summary{min-height:48px;line-height:48px;font-weight:600;cursor:pointer}
-#look{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px;padding-bottom:18px}#look div{background:#1D1B1A;padding:16px}#look b{display:block;font-size:15px;margin-bottom:6px}#look p{white-space:pre-wrap;font-size:16px}#look small{display:block;margin-top:10px}
+#look{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:16px;padding-bottom:18px}#look>div{background:#1D1B1A;padding:16px}#look .one+.one{border-top:1px solid var(--edge);margin-top:14px;padding-top:14px}#look b{display:block;font-size:15px;margin-bottom:6px}#look p{white-space:pre-wrap;font-size:16px}#look small{display:block;margin-top:10px}
 .message{margin-bottom:24px;padding:14px 16px;background:#24211F;border:1px solid var(--edge)}
 .item{padding:20px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0;padding-top:0}.item h3{font-size:20px}.item p{color:var(--soft);margin-top:4px}.item .hint{margin-top:6px}
 #p-settings h2{font-size:26px;margin:44px 0 12px}#p-settings h2:first-child{margin-top:0}#p-settings .hint+div{margin-top:12px}#p-settings form{display:grid;gap:12px;max-width:440px}#p-settings .btn{justify-self:start}

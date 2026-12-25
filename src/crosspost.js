@@ -1,4 +1,4 @@
-import { htmlToText, excerpt, HttpError } from './util.js';
+import { htmlToText, decode, HttpError } from './util.js';
 import { getSetting, setSetting } from './db.js';
 import { seal, unseal } from './auth.js';
 
@@ -14,35 +14,95 @@ function cut(s, max) {
   return g.slice(0, max - 1).join('').replace(/\s+\S*$/, '').replace(/[\s.,;:…]+$/, '') + '…';
 }
 
+const PHOTOS = { bluesky: 10, mastodon: 4 }; // Per post.
+const THREAD = 10; // Past this many posts, the first one links to the rest instead.
+
+/** Photos inside the writing, in order. */
+const inline = (html) => [...html.matchAll(/<img\b[^>]*>/gi)].map(([t]) => {
+  const at = (n) => decode(t.match(new RegExp(`\\s${n}="([^"]*)"`, 'i'))?.[1] || '');
+  return { src: at('src'), small: at('srcset').match(/^\/uploads\/\S+/)?.[0] || at('src'), alt: at('alt'), w: +at('width') || undefined, h: +at('height') || undefined };
+}).filter((p) => p.src.startsWith('/uploads/'));
+
+/** Swaps the words of some links, keeping every other link in place. */
+function relabel(text, links, label) {
+  let out = ''; let at = 0; const moved = [];
+  for (const l of [...links].sort((a, b) => a.start - b.start)) {
+    out += text.slice(at, l.start);
+    const t = label(text.slice(l.start, l.end), l.url);
+    moved.push({ start: out.length, end: out.length + t.length, url: l.url });
+    out += t; at = l.end;
+  }
+  return { text: out + text.slice(at), links: moved };
+}
+
+/** Splits at paragraphs, then sentences, then words, so each part fits. Returns [start, end] pairs. */
+function split(text, service) {
+  const max = LIMITS[service];
+  const parts = [];
+  let from = 0;
+  while (from < text.length) {
+    const fits = (to) => count(service, text.slice(from, to).trimEnd()) <= max;
+    if (fits(text.length)) { parts.push([from, text.length]); break; }
+    const gaps = [...text.slice(from).matchAll(/\s+/g)].map((m) => ({ at: from + m.index, gap: m[0] })).filter((g) => g.at > from);
+    let lo = 0; let hi = gaps.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (fits(gaps[mid].at)) lo = mid + 1; else hi = mid; }
+    const ok = gaps.slice(0, lo);
+    let end;
+    if (ok.length) {
+      const far = ok.at(-1).at; const half = from + (far - from) * 0.4;
+      const late = ok.filter((g) => g.at >= half);
+      end = (late.findLast((g) => /\n\s*\n/.test(g.gap)) || late.findLast((g) => /[.!?…]["”’)]*$/.test(text.slice(from, g.at)) || g.gap.includes('\n')) || ok.at(-1)).at;
+    } else end = from + graphemes(text.slice(from)).slice(0, max).join('').length; // One enormous word.
+    parts.push([from, end]);
+    from = end + text.slice(end).match(/^\s*/)[0].length;
+  }
+  return parts;
+}
+
 /**
- * What a post looks like on another network.
- * Titled posts go out as title plus link. Notes and photos go out whole when they fit,
- * and are trimmed with a link back when they don't.
+ * What a post looks like on another network: { posts: [{ text, links, photos }], whole }.
+ * It goes out as a native post, with no link back. Long writing and extra photos become a thread.
+ * Only writing too long for a sensible thread (whole: false) opens there and links here for the rest.
  */
 export function compose(post, service, siteUrl) {
-  const url = siteUrl + post.path;
-  const max = LIMITS[service];
-  if (post.title) {
-    if (service === 'bluesky') return { text: cut(post.title, max), links: [], card: { url, title: post.title, description: excerpt(post.html, 200) }, photos: [] };
-    return { text: `${cut(post.title, max - 25)}\n\n${url}`, links: [], photos: [] };
-  }
   let { text, links } = htmlToText(post.html, siteUrl);
-  if (service === 'mastodon') {
-    // Mastodon has no inline links, so the address follows the words.
-    for (const l of [...links].reverse()) if (text.slice(l.start, l.end) !== l.url) text = `${text.slice(0, l.end)} (${l.url})${text.slice(l.end)}`;
+  if (post.title) {
+    const head = post.title + (text ? '\n\n' : '');
+    text = head + text;
+    links = links.map((l) => ({ ...l, start: l.start + head.length, end: l.end + head.length }));
+  }
+  // Bare addresses count as links too, so they get a short label on Bluesky.
+  for (const m of text.matchAll(URLS)) if (!links.some((l) => m.index < l.end && m.index + m[0].length > l.start)) links.push({ start: m.index, end: m.index + m[0].length, url: m[0] });
+  if (service === 'bluesky') {
+    ({ text, links } = relabel(text, links, (t) => { if (!/^https?:\/\//.test(t)) return t; const b = t.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return b.length > 40 ? b.slice(0, 39) + '…' : b; }));
+  } else {
+    // Mastodon has no inline links, so the address follows the words. A name from another
+    // network becomes just the address: "@name" there would tag whoever has it on Mastodon.
+    ({ text } = relabel(text, links, (t, url) => (t.startsWith('@') || t.replace(/^https?:\/\/|\/$/g, '') === url.replace(/^https?:\/\/|\/$/g, '') ? url : `${t} (${url})`)));
     links = [];
   }
-  const photos = post.photos.slice(0, 4);
-  if (count(service, text) <= max && post.photos.length <= 4) return { text, links, photos };
-  const label = service === 'bluesky' ? url.replace(/^https?:\/\//, '') : url;
-  let room = max - count(service, label) - 2;
-  let short = cut(text, room);
-  while (count(service, short) > room) short = cut(text, --room);
-  const full = short ? `${short}\n\n${label}` : label;
-  const at = full.length - label.length;
-  links = links.filter((l) => l.end <= short.length - 1 || short === text);
-  if (service === 'bluesky') links.push({ start: at, end: full.length, url });
-  return { text: full, links, photos };
+  const photos = [...post.photos, ...inline(post.html)];
+  const groups = [];
+  for (let i = 0; i < photos.length; i += PHOTOS[service]) groups.push(photos.slice(i, i + PHOTOS[service]));
+  const parts = split(text, service);
+
+  if (Math.max(parts.length, groups.length) > THREAD) {
+    const url = siteUrl + post.path;
+    const label = service === 'bluesky' ? cut(url.replace(/^https?:\/\//, ''), 60) : url;
+    let room = LIMITS[service] - count(service, label) - 2;
+    let short = cut(text, room);
+    while (count(service, short) > room) short = cut(text, --room);
+    const full = short ? `${short}\n\n${label}` : label;
+    const kept = links.filter((l) => l.end < short.length);
+    if (service === 'bluesky') kept.push({ start: full.length - label.length, end: full.length, url });
+    return { whole: false, posts: [{ text: full, links: kept, photos: groups[0] || [] }] };
+  }
+  const out = parts.map(([a, b]) => {
+    const t = text.slice(a, b).trimEnd();
+    return { text: t, links: links.filter((l) => l.start < a + t.length && l.end > a).map((l) => ({ start: Math.max(l.start - a, 0), end: Math.min(l.end - a, t.length), url: l.url })) };
+  });
+  while (out.length < Math.max(groups.length, 1)) out.push({ text: '', links: [] });
+  return { whole: true, posts: out.map((o, i) => ({ ...o, photos: groups[i] || [] })) };
 }
 
 export function facets(text, links) {
@@ -83,50 +143,76 @@ const media = async (env, src) => {
 
 const bskyLogin = (a) => call(`${a.pds}/xrpc/com.atproto.server.createSession`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: a.did || a.handle, password: a.password }) }, 'Bluesky');
 
-const send = {
-  async bluesky(env, acct, post, out) {
+/** The Bluesky record for one post of a thread. */
+export function bskyRecord(o, images, createdAt, reply) {
+  const record = { $type: 'app.bsky.feed.post', text: o.text, createdAt, langs: ['en'], facets: facets(o.text, o.links) };
+  if (reply) record.reply = reply;
+  const pics = images.map((image, i) => { const { alt, w, h } = o.photos[i]; return { image, alt: alt || '', ...(w && h ? { aspectRatio: { width: w, height: h } } : {}) }; });
+  if (pics.length > 4) record.embed = { $type: 'app.bsky.embed.gallery', items: pics.map((p) => ({ $type: 'app.bsky.embed.gallery#image', aspectRatio: { width: 4, height: 3 }, ...p })) };
+  else if (pics.length) record.embed = { $type: 'app.bsky.embed.images', images: pics };
+  return record;
+}
+
+// Each returns the address of the first post. A retry picks up where the last try stopped:
+// Bluesky by asking for the record it would have made, Mastodon from the saved list of parts.
+export const send = {
+  async bluesky(env, acct, post, list, { again, step }) {
     const s = await bskyLogin(acct);
     const auth = { authorization: `Bearer ${s.accessJwt}` };
+    const api = `${acct.pds}/xrpc/com.atproto.repo.`;
     const blob = async (src) => {
       const m = await media(env, src);
-      return (await call(`${acct.pds}/xrpc/com.atproto.repo.uploadBlob`, { method: 'POST', headers: { ...auth, 'content-type': m.type }, body: m.bytes }, 'Bluesky')).blob;
+      return (await call(api + 'uploadBlob', { method: 'POST', headers: { ...auth, 'content-type': m.type }, body: m.bytes }, 'Bluesky')).blob;
     };
-    const record = { $type: 'app.bsky.feed.post', text: out.text, createdAt: post.published_at, langs: ['en'], facets: facets(out.text, out.links) };
-    if (out.photos.length) {
-      const images = [];
-      for (const p of out.photos) images.push({ image: await blob(p.small), alt: p.alt, ...(p.w && p.h ? { aspectRatio: { width: p.w, height: p.h } } : {}) });
-      record.embed = { $type: 'app.bsky.embed.images', images };
-    } else if (out.card) {
-      const pic = post.photos[0]?.small || post.html.match(/srcset="(\/uploads\/[^\s"]+)/)?.[1];
-      record.embed = { $type: 'app.bsky.embed.external', external: { uri: out.card.url, title: out.card.title, description: out.card.description, ...(pic ? { thumb: await blob(pic) } : {}) } };
-    }
-    const rkey = recordKey(post.id, post.published_at);
-    try {
-      await call(`${acct.pds}/xrpc/com.atproto.repo.createRecord`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ repo: s.did, collection: 'app.bsky.feed.post', rkey, record }) }, 'Bluesky');
-    } catch (e) {
-      // If an earlier try did land, the record is already there.
-      const there = await fetch(`${acct.pds}/xrpc/com.atproto.repo.getRecord?repo=${s.did}&collection=app.bsky.feed.post&rkey=${rkey}`);
-      if (!there.ok) throw e;
-    }
-    return `https://bsky.app/profile/${s.handle || acct.handle}/post/${rkey}`;
-  },
-  async mastodon(env, acct, post, out) {
-    const auth = { authorization: `Bearer ${acct.token}` };
-    const ids = [];
-    for (const p of out.photos) {
-      const m = await media(env, p.src);
-      const f = new FormData();
-      f.append('file', new Blob([m.bytes], { type: m.type }), 'photo.jpg');
-      if (p.alt) f.append('description', p.alt.slice(0, 1500));
-      const r = await call(`${acct.server}/api/v2/media`, { method: 'POST', headers: auth, body: f }, 'Mastodon');
-      for (let i = 0; !r.url && i < 10; i++) {
-        await new Promise((ok) => setTimeout(ok, 1500));
-        if ((await fetch(`${acct.server}/api/v1/media/${r.id}`, { headers: auth })).status === 200) break;
+    let root; let parent; let first;
+    for (const [i, o] of list.entries()) {
+      const at = new Date(Date.parse(post.published_at) + i).toISOString();
+      const rkey = recordKey(post.id, at);
+      const find = async () => { const r = await fetch(`${api}getRecord?repo=${s.did}&collection=app.bsky.feed.post&rkey=${rkey}`, { headers: auth, signal: AbortSignal.timeout(25000) }); return r.ok ? r.json() : null; };
+      let made = again ? await find() : null;
+      if (!made) {
+        const images = [];
+        for (const p of o.photos) images.push(await blob(p.small));
+        const record = bskyRecord(o, images, at, root && { root, parent });
+        try {
+          made = await call(api + 'createRecord', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ repo: s.did, collection: 'app.bsky.feed.post', rkey, record }) }, 'Bluesky');
+        } catch (e) {
+          made = await find(); // An earlier try may have landed.
+          if (!made) throw e;
+        }
       }
-      ids.push(r.id);
+      parent = { uri: made.uri, cid: made.cid };
+      root ||= parent;
+      first ||= `https://bsky.app/profile/${s.handle || acct.handle}/post/${rkey}`;
+      await step();
     }
-    const r = await call(`${acct.server}/api/v1/statuses`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': post.id }, body: JSON.stringify({ status: out.text, media_ids: ids, visibility: 'public', language: 'en' }) }, 'Mastodon');
-    return r.url;
+    return first;
+  },
+  async mastodon(env, acct, post, list, { parts, step }) {
+    const auth = { authorization: `Bearer ${acct.token}` };
+    const done = [...parts];
+    for (const [i, o] of list.entries()) {
+      if (done[i]) continue;
+      const ids = [];
+      for (const p of o.photos) {
+        const m = await media(env, p.src);
+        const f = new FormData();
+        f.append('file', new Blob([m.bytes], { type: m.type }), 'photo.jpg');
+        if (p.alt) f.append('description', p.alt.slice(0, 1500));
+        const r = await call(`${acct.server}/api/v2/media`, { method: 'POST', headers: auth, body: f }, 'Mastodon');
+        for (let n = 0; !r.url && n < 10; n++) {
+          await new Promise((ok) => setTimeout(ok, 1500));
+          if ((await fetch(`${acct.server}/api/v1/media/${r.id}`, { headers: auth })).status === 200) break;
+        }
+        ids.push(r.id);
+      }
+      // Replies are "unlisted", as Mastodon asks of threads: followers see them, public timelines get only the first.
+      const body = { status: o.text, media_ids: ids, visibility: i ? 'unlisted' : 'public', language: 'en', ...(i ? { in_reply_to_id: done[i - 1].id } : {}) };
+      const r = await call(`${acct.server}/api/v1/statuses`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': `${post.id}:${i}` }, body: JSON.stringify(body) }, 'Mastodon');
+      done.push({ id: r.id, url: r.url });
+      await step(done);
+    }
+    return done[0].url;
   },
 };
 
@@ -139,20 +225,24 @@ async function claim(db, id, service) {
   const stale = new Date(Date.now() - 5 * 60000).toISOString();
   const now = new Date().toISOString();
   const r = await db.prepare(
-    "INSERT INTO crossposts (post_id, service, status, attempts, updated_at) VALUES (?1,?2,'sending',1,?3) ON CONFLICT (post_id, service) DO UPDATE SET status='sending', attempts=attempts+1, updated_at=?3 WHERE status IN ('failed','held') OR (status='sending' AND updated_at < ?4) RETURNING attempts",
+    "INSERT INTO crossposts (post_id, service, status, attempts, updated_at) VALUES (?1,?2,'sending',1,?3) ON CONFLICT (post_id, service) DO UPDATE SET status='sending', attempts=attempts+1, updated_at=?3 WHERE status IN ('failed','held') OR (status='sending' AND updated_at < ?4) RETURNING attempts, parts",
   ).bind(id, service, now, stale).first();
-  return r?.attempts;
+  return r;
 }
 
 export async function crosspost(env, post, services = post.crosspost) {
   await Promise.all(services.map(async (service) => {
     if (env.LIVE !== '1') return note(env.DB, post.id, service, 'held', null, 'Test site: nothing is sent.', 0);
-    const attempts = await claim(env.DB, post.id, service);
-    if (!attempts) return;
+    const job = await claim(env.DB, post.id, service);
+    if (!job) return;
+    const { attempts } = job;
+    // Saves progress and shows the job is alive, so the timer doesn't start a second copy.
+    const step = (parts) => env.DB.prepare('UPDATE crossposts SET parts=COALESCE(?3, parts), updated_at=?4 WHERE post_id=?1 AND service=?2').bind(post.id, service, parts ? JSON.stringify(parts) : null, new Date().toISOString()).run();
     try {
       const acct = await account(env, service);
       if (!acct) throw new Error('Not connected. Connect it in Settings, then retry.');
-      await note(env.DB, post.id, service, 'sent', await send[service](env, acct, post, compose(post, service, env.SITE_URL)), null, attempts);
+      const url = await send[service](env, acct, post, compose(post, service, env.SITE_URL).posts, { again: attempts > 1, parts: JSON.parse(job.parts || '[]'), step });
+      await note(env.DB, post.id, service, 'sent', url, null, attempts);
     } catch (e) {
       console.error('crosspost', service, post.id, e.message);
       await note(env.DB, post.id, service, 'failed', null, e.message.slice(0, 300), attempts);

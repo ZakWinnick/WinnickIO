@@ -92,7 +92,7 @@ export async function api(req, env, ctx, path) {
   if (area === 'preview' && m === 'POST') {
     const b = await input(req);
     const p = { title: String(b.title || '').trim(), html: marked.parse(String(b.body || ''), { gfm: true, breaks: true, async: false }).trim(), photos: Array.isArray(b.photos) ? b.photos : [], path: `/${ymd(new Date().toISOString()).replace(/-/g, '/')}/your-post.html` };
-    return json(Object.fromEntries(Object.keys(LIMITS).map((s) => { const c = compose(p, s, env.SITE_URL); return [s, { text: c.text, card: c.card, photos: c.photos.length, count: count(s, c.text), limit: LIMITS[s] }]; })));
+    return json(Object.fromEntries(Object.keys(LIMITS).map((s) => { const c = compose(p, s, env.SITE_URL); return [s, { posts: c.posts.map((o) => ({ text: o.text, count: count(s, o.text), photos: o.photos.length })), whole: c.whole, limit: LIMITS[s] }]; })));
   }
   if (area === 'media' && m === 'POST') return upload(req, env);
   if (area === 'accounts' && !id && m === 'GET') return json({ ...(await accounts(env)), instagram: { crosspost: (await getSetting(env.DB, 'instagram:crosspost')) === '1' }, live: env.LIVE === '1' });

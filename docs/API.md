@@ -12,7 +12,7 @@ Base address: `https://winnick.io/api`. Send `Authorization: Bearer wio_…` wit
 | `PATCH /posts/:id` | Change only the fields sent. Setting a draft's `status` to `published` publishes it |
 | `DELETE /posts/:id` | Delete here. Copies on other networks stay |
 | `POST /posts/:id/crosspost` | Send or retry: `{ "services": ["bluesky"] }` |
-| `POST /preview` | How a post will look and count on each network, without saving it |
+| `POST /preview` | How a post will look on each network, without saving it: `{ "bluesky": { "posts": [{ "text", "count", "photos" }], "whole": true, "limit": 300 }, … }` |
 
 ```json
 {
@@ -27,7 +27,8 @@ Base address: `https://winnick.io/api`. Send `Authorization: Bearer wio_…` wit
 ```
 
 - **`id`**: make it on the device and reuse it when retrying. A repeat returns the first post with status 200 and never posts twice.
-- **`title`**: with one, it's a full post. Other networks get the title and a link. Without one, they get the whole text.
+- **`title`**: with one, it's a full post on the blog. Other networks get it as the first line.
+- **Other networks get native posts**, with no link back. Writing that runs long becomes a thread, and so do extra photos (over 10 on Bluesky, over 4 on Mastodon). Anything that would take more than 10 posts opens there and links here; `/preview` marks those `"whole": false`.
 - **`label`**: puts the photos on the Photos page under that name.
 - **Cross-posting** runs after the response. Poll `GET /posts/:id` and read `crossposts[]`: `sending`, `sent` (with `url`), `failed` (with `error`), or `held` on the test site. Failures retry by themselves up to five times.
 - Editing a post doesn't change copies already sent.

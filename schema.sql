@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS crossposts (
   error TEXT,
   attempts INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
+  parts TEXT NOT NULL DEFAULT '[]', -- Mastodon threads: what has been sent so far
   PRIMARY KEY (post_id, service)
 );
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);

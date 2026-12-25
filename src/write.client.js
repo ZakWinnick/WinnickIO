@@ -93,8 +93,11 @@ async function preview() {
   if (empty) { for (const s in NAMES) $('#c-' + s).textContent = connected[s]?.connected ? '@' + connected[s].handle : 'Not Connected'; return; }
   const r = await api('preview', { method: 'POST', json: d }).catch(() => null);
   if (!r || n !== seq) return;
-  for (const s in NAMES) $('#c-' + s).textContent = connected[s]?.connected ? `${r[s].count} of ${r[s].limit}` : 'Not Connected';
-  $('#look').replaceChildren(...Object.entries(r).map(([s, v]) => el('div', {}, el('b', { textContent: NAMES[s] }), el('p', { textContent: v.text }), v.card ? el('small', { textContent: 'With a link card: ' + v.card.title }) : null, v.photos ? el('small', { textContent: `With ${v.photos} photo${v.photos > 1 ? 's' : ''}` }) : null)));
+  for (const s in NAMES) $('#c-' + s).textContent = connected[s]?.connected ? (!r[s].whole ? 'Opening and a Link' : r[s].posts.length > 1 ? `Thread of ${r[s].posts.length}` : `${r[s].posts[0].count} of ${r[s].limit}`) : 'Not Connected';
+  const pics = (n) => (n ? el('small', { textContent: `With ${n} photo${n > 1 ? 's' : ''}` }) : null);
+  $('#look').replaceChildren(...Object.entries(r).map(([s, v]) => el('div', {}, el('b', { textContent: NAMES[s] }),
+    ...v.posts.map((o) => el('div', { className: 'one' }, o.text ? el('p', { textContent: o.text }) : null, pics(o.photos))),
+    v.whole ? null : el('small', { textContent: 'Too long for a thread, so it opens there and links here.' }))));
 }
 for (const f of Object.values(fields)) f.oninput = changed;
 for (const [k, b] of Object.entries(boxes)) b.onchange = () => { try { localStorage.setItem('to:' + k, b.checked ? 1 : 0); } catch {} changed(); };
