@@ -28,6 +28,41 @@ extension Photo {
     }
 }
 
+/// A video or a recording.
+struct Clip: Codable, Hashable, Sendable {
+    enum Kind: String, Codable, Sendable { case video, audio }
+    var type: Kind
+    var src: String
+    var poster: String?
+    var w: Int = 0
+    var h: Int = 0
+    var seconds: Int = 0
+    var bytes: Int = 0
+    var alt: String = ""
+
+    /// The site keeps a smaller copy of every still.
+    var smallPoster: String? { poster.map { $0.replacingOccurrences(of: ".jpg", with: "-s.jpg") } }
+}
+
+extension Clip {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = try c.decode(Kind.self, forKey: .type)
+        src = try c.decode(String.self, forKey: .src)
+        poster = try c.decodeIfPresent(String.self, forKey: .poster)
+        w = try c.decodeIfPresent(Int.self, forKey: .w) ?? 0
+        h = try c.decodeIfPresent(Int.self, forKey: .h) ?? 0
+        seconds = try c.decodeIfPresent(Int.self, forKey: .seconds) ?? 0
+        bytes = try c.decodeIfPresent(Int.self, forKey: .bytes) ?? 0
+        alt = try c.decodeIfPresent(String.self, forKey: .alt) ?? ""
+    }
+}
+
+extension Int {
+    /// Seconds as 0:42, 3:05 or 1:02:09.
+    var clock: String { self >= 3600 ? String(format: "%d:%02d:%02d", self / 3600, self % 3600 / 60, self % 60) : String(format: "%d:%02d", self / 60, self % 60) }
+}
+
 struct Crosspost: Codable, Hashable, Sendable {
     var service: String
     var status: String
@@ -48,10 +83,13 @@ struct Post: Codable, Identifiable, Hashable, Sendable {
     var updatedAt: Date
     var url: URL
     var crossposts: [Crosspost]
+    /// Missing from copies saved by version 1.0.
+    private(set) var clipList: [Clip]?
+    var clips: [Clip] { clipList ?? [] }
 
     enum CodingKeys: String, CodingKey {
         case id, title, label, body, photos, tags, status, crosspost, url, crossposts
-        case publishedAt = "published_at", updatedAt = "updated_at"
+        case publishedAt = "published_at", updatedAt = "updated_at", clipList = "clips"
     }
 
     var isDraft: Bool { status == "draft" }
@@ -86,6 +124,7 @@ struct PostInput: Codable, Equatable, Sendable {
     var label: String
     var body: String
     var photos: [Photo]
+    var clips: [Clip] = []
     var crosspost: [String]
     var status: String
 
@@ -93,15 +132,26 @@ struct PostInput: Codable, Equatable, Sendable {
     func matches(_ p: Post) -> Bool {
         func t(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
         return p.status == status && p.title == t(title) && p.body == t(body) && (p.label ?? "") == t(label)
-            && p.photos.map(\.src) == photos.map(\.src) && p.photos.map(\.alt) == photos.map(\.alt) && Set(p.crosspost) == Set(crosspost)
+            && p.photos.map(\.src) == photos.map(\.src) && p.photos.map(\.alt) == photos.map(\.alt)
+            && p.clips.map(\.src) == clips.map(\.src) && p.clips.map(\.alt) == clips.map(\.alt) && Set(p.crosspost) == Set(crosspost)
     }
 }
 
 struct Look: Codable, Hashable, Sendable {
-    struct Part: Codable, Hashable, Sendable { var text: String; var count: Int; var photos: Int }
+    struct Part: Codable, Hashable, Sendable {
+        var text: String
+        var count: Int
+        var photos: Int
+        /// Which video or recording goes with it.
+        var clip: Int?
+        /// It ends in a card that links to the post on winnick.io.
+        var card: Bool?
+    }
     var posts: [Part]
     var whole: Bool
     var limit: Int
+    /// Why something links here instead of going along.
+    var note: String?
 
     var summary: String {
         if !whole { return "Opening and a Link" }

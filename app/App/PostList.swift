@@ -126,12 +126,13 @@ private struct DraftRow: View {
     var body: some View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(draft.live ? "Unsent Changes" : draft.goal == .publish ? "Waiting to Go Out" : "Draft").font(.text(14, .semibold, .footnote)).foregroundStyle(Theme.accent)
+                Text(draft.live ? "Unsent Changes" : draft.goal == .publish ? (library.progress[draft.id].map { "Uploading, \(Int($0 * 100))%" } ?? "Waiting to Go Out") : "Draft").font(.text(14, .semibold, .footnote)).foregroundStyle(Theme.accent)
                 Text(draft.name).font(.text(16)).foregroundStyle(Theme.ink).lineLimit(2)
                 if let p = draft.problem { Text(p).font(.text(14, .regular, .footnote)).foregroundStyle(Theme.dim).lineLimit(2) }
             }
             Spacer(minLength: 0)
-            if let p = draft.photos.first { Thumb(url: p.remote.map { API.url($0.small) } ?? library.files.photo(draft.id, p.id, small: true), alt: p.alt, size: 58) }
+            if let c = draft.clips.first { ClipThumb(type: c.type, still: library.still(c, in: draft.id), alt: c.alt, seconds: c.seconds, size: 58) }
+            else if let p = draft.photos.first { Thumb(url: p.remote.map { API.url($0.small) } ?? library.files.photo(draft.id, p.id, small: true), alt: p.alt, size: 58) }
         }
     }
 }
@@ -145,7 +146,8 @@ private struct SavedDraftRow: View {
                 Text(Draft(editing: post).name).font(.text(16)).foregroundStyle(Theme.ink).lineLimit(2)
             }
             Spacer(minLength: 0)
-            if let p = post.photos.first { Thumb(url: API.url(p.small), alt: p.alt, size: 58) }
+            if let c = post.clips.first { ClipThumb(type: c.type, still: c.smallPoster.map(API.url), alt: c.alt, seconds: c.seconds, size: 58) }
+            else if let p = post.photos.first { Thumb(url: API.url(p.small), alt: p.alt, size: 58) }
         }
     }
 }
@@ -163,7 +165,7 @@ private struct PostRow: View {
     private var text: String { post.plainText }
 
     var body: some View {
-        if !wide && post.photos.count > 2 { gallery } else { line }
+        if !wide && post.photos.count > 2 && post.clips.isEmpty { gallery } else { line }
     }
 
     private var gallery: some View {
@@ -181,12 +183,13 @@ private struct PostRow: View {
         HStack(alignment: .top, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
                 words
-                if !wide && !post.photos.isEmpty { Spacer(minLength: 8) }
+                if !wide && !(post.photos.isEmpty && post.clips.isEmpty) { Spacer(minLength: 8) }
                 Text(wide && !where_.isEmpty ? "\(day), \(where_)" : day).font(.text(14, .regular, .footnote)).foregroundStyle(Theme.dim).lineLimit(1)
                 if !wide && !where_.isEmpty { Text(where_).font(.text(14, .regular, .footnote)).foregroundStyle(Theme.dim).padding(.top, -4) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let p = post.photos.first { Thumb(url: API.url(p.small), alt: p.alt, size: wide ? 58 : 112) }
+            if let c = post.clips.first { ClipThumb(type: c.type, still: c.smallPoster.map(API.url), alt: c.alt, seconds: c.seconds, size: wide ? 58 : 112) }
+            else if let p = post.photos.first { Thumb(url: API.url(p.small), alt: p.alt, size: wide ? 58 : 112) }
         }
     }
 
@@ -197,7 +200,7 @@ private struct PostRow: View {
         } else if !text.isEmpty {
             Text(text).font(.text(wide ? 16 : 17)).foregroundStyle(Theme.ink).lineLimit(wide ? 2 : 4)
         } else if wide {
-            Text(post.photos.count == 1 ? "1 Photo" : "\(post.photos.count) Photos").font(.text(16)).foregroundStyle(Theme.soft)
+            Text(Draft(editing: post).name).font(.text(16)).foregroundStyle(Theme.soft)
         }
     }
 }

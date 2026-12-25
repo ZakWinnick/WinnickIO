@@ -60,7 +60,8 @@ struct SharePage: View {
             VStack(alignment: .leading, spacing: 20) {
                 TextField("Post", text: bind(\.body), prompt: Text("What’s going on?").foregroundStyle(Theme.faint), axis: .vertical)
                     .font(.text(19)).foregroundStyle(Theme.ink).lineLimit(3...12)
-                if loading { ProgressView().frame(maxWidth: .infinity) }
+                if loading { HStack(spacing: 12) { ProgressView(); Text("Getting Ready").font(.text(16)).foregroundStyle(Theme.dim) }.frame(maxWidth: .infinity) }
+                if let id { ForEach(draft.clips) { c in clipRow(c, id) } }
                 if !draft.photos.isEmpty, let id {
                     ForEach(draft.photos) { p in
                         HStack(spacing: 14) {
@@ -89,11 +90,26 @@ struct SharePage: View {
         .scrollDismissesKeyboard(.interactively)
     }
 
+    private func clipRow(_ c: DraftClip, _ id: String) -> some View {
+        HStack(spacing: 14) {
+            ClipThumb(type: c.type, still: library.still(c, in: id), alt: c.alt, seconds: c.seconds, size: 72)
+            VStack(alignment: .leading, spacing: 2) {
+                TextField("Description", text: Binding(get: { c.alt }, set: { v in library.change(id) { d in if let i = d.clips.firstIndex(where: { $0.id == c.id }) { d.clips[i].alt = v } } }), prompt: Text(c.type == .video ? "Video Description" : "Recording Description").foregroundStyle(Theme.faint), axis: .vertical)
+                    .font(.text(16)).foregroundStyle(Theme.ink).lineLimit(1...3)
+                Text(c.seconds.clock).font(.text(14)).monospacedDigit().foregroundStyle(Theme.dim)
+            }
+        }
+    }
+
     private var progress: some View {
         VStack(spacing: 14) {
             if let p = draft.problem {
                 Text("It Didn’t Go Out").font(.head(24)).foregroundStyle(Theme.ink)
                 Text(p + " It’s saved in the app.").font(.text(16)).foregroundStyle(Theme.dim)
+            } else if let id, let part = library.progress[id] {
+                ProgressView(value: part).tint(Theme.accent).frame(maxWidth: 260)
+                Text("Uploading, \(Int(part * 100))%").font(.text(17, .medium)).monospacedDigit().foregroundStyle(Theme.soft)
+                Text("Keep this open. If you close it, the app finishes when you open it.").font(.text(16)).foregroundStyle(Theme.dim)
             } else if let id, library.sending.contains(id) {
                 ProgressView().controlSize(.large)
                 Text("Publishing…").font(.text(17, .medium)).foregroundStyle(Theme.soft)
@@ -133,9 +149,12 @@ struct SharePage: View {
         var words: [String] = []
         for item in items {
             for p in item.attachments ?? [] {
-                if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                if let type = [UTType.movie, .audio].first(where: { p.hasItemConformingToTypeIdentifier($0.identifier) }) {
                     nonisolated(unsafe) let source = p
-                    await library.add([PhotoSource { try await source.prepared() }], to: d.id)
+                    await library.add([.clip { try await source.borrowed(type) }], to: d.id)
+                } else if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                    nonisolated(unsafe) let source = p
+                    await library.add([PhotoSource { .photo(try await source.prepared()) }], to: d.id)
                 } else if p.hasItemConformingToTypeIdentifier(UTType.url.identifier), let u = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, !u.isFileURL {
                     let title = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     words.append(title.isEmpty || title.hasPrefix("http") ? u.absoluteString : "[\(title)](\(u.absoluteString))")
@@ -150,6 +169,15 @@ struct SharePage: View {
 }
 
 private extension NSItemProvider {
+    /// A copy of the shared video or recording, made before the other app takes it back.
+    func borrowed(_ type: UTType) async throws -> URL {
+        try await withCheckedThrowingContinuation { done in
+            _ = loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+                guard let url else { return done.resume(throwing: error ?? PreparedClip.Unreadable()) }
+                done.resume(with: Result { try PreparedClip.keep(url) })
+            }
+        }
+    }
     /// Reads the shared photo from its file, so big photos fit in the little memory a share sheet gets.
     func prepared() async throws -> Prepared {
         try await withCheckedThrowingContinuation { done in

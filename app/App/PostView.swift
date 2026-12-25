@@ -15,6 +15,7 @@ struct PostView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if !p.photos.isEmpty { hero(p) }
+                    if !p.clips.isEmpty { clips(p) }
                     VStack(alignment: .leading, spacing: 0) {
                         if !p.title.isEmpty { Text(p.title).font(.head(30)).tracking(-0.6).foregroundStyle(Theme.ink).padding(.bottom, 12) }
                         if !p.body.isEmpty { Text(Markup.rich(p.body)).font(.text(18)).lineSpacing(6).foregroundStyle(Theme.ink).textSelection(.enabled) }
@@ -50,6 +51,16 @@ struct PostView: View {
         }
         .padding(.horizontal, 20).padding(.top, 20)
         #endif
+    }
+    private func clips(_ p: Post) -> some View {
+        VStack(spacing: 12) {
+            ForEach(p.clips, id: \.src) { c in
+                if c.type == .video {
+                    Film(url: API.url(c.src), still: c.poster.map(API.url), w: c.w, h: c.h, alt: c.alt).frame(maxHeight: 520).clipShape(.rect(cornerRadius: 14))
+                } else { SoundBar(url: API.url(c.src), seconds: c.seconds, alt: c.alt) }
+            }
+        }
+        .padding(.horizontal, 20).padding(.top, 20)
     }
     private func ratio(_ p: Post) -> CGFloat {
         guard let f = p.photos.first, f.w > 0, f.h > 0 else { return 1 }

@@ -21,6 +21,12 @@ struct Prepared: Sendable {
         return try make(s)
     }
 
+    /// A still from a video.
+    static func make(_ image: CGImage) throws -> Prepared {
+        guard let d = jpeg(image, 0.95) else { throw Unreadable() }
+        return try make(d)
+    }
+
     private static func make(_ source: CGImageSource) throws -> Prepared {
         // Up to 2000 px on the long side. The small copy fits 1000 × 1400 and stays under Bluesky's limit.
         guard let full = thumbnail(source, 2000).flatMap(flat) else { throw Unreadable() }

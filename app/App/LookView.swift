@@ -31,6 +31,7 @@ struct LookView: View {
             Text(Date.now, format: .dateTime.month(.wide).day().year()).font(.text(15, .regular, .subheadline)).foregroundStyle(Theme.dim)
             if !draft.title.isEmpty { Text(draft.title).font(.head(compact ? 22 : 30)).tracking(-0.6).foregroundStyle(Theme.ink) }
             if !draft.body.isEmpty { Text(Markup.rich(draft.body)).font(.text(compact ? 15 : 18)).lineSpacing(5).foregroundStyle(Theme.ink) }
+            ForEach(draft.clips) { clip($0) }
             Mosaic(photos: draft.photos, draft: draft.id)
         }
     }
@@ -43,11 +44,37 @@ struct LookView: View {
                     Text("\(Text("Zak Winnick").font(.text(compact ? 15 : 16, .bold)).foregroundStyle(Theme.ink)) \(Text("@" + handle).foregroundStyle(Theme.dim))").font(.text(compact ? 15 : 16)).lineLimit(1)
                     if !p.text.isEmpty { Text(p.text).font(.text(compact ? 15 : 17)).foregroundStyle(Theme.ink).textSelection(.enabled) }
                     if p.photos > 0 { Mosaic(photos: slice(l, i), draft: draft.id).padding(.top, 6) }
+                    if let n = p.clip, draft.clips.indices.contains(n) { clip(draft.clips[n]).padding(.top, 6) }
+                    if p.card == true { card.padding(.top, 6) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(16).background(Theme.card, in: .rect(cornerRadius: 16))
             }
+            if let n = l.note { Text(n).font(.text(15, .regular, .subheadline)).foregroundStyle(Theme.dim).padding(.horizontal, 4) }
             Text(note(l)).font(.text(15, .regular, .subheadline)).foregroundStyle(Theme.dim).padding(.horizontal, 4)
         }
+    }
+
+    @ViewBuilder private func clip(_ c: DraftClip) -> some View {
+        if c.type == .video {
+            Color.clear.aspectRatio(max(0.75, min(1.9, CGFloat(max(c.w, 1)) / CGFloat(max(c.h, 1)))), contentMode: .fit)
+                .overlay { if let s = library.still(c, in: draft.id) { Picture(url: s, alt: c.alt.isEmpty ? "Video" : c.alt) } }
+                .overlay { PlayMark(size: compact ? 40 : 54) }.clipShape(.rect(cornerRadius: 12))
+        } else {
+            HStack(spacing: 12) {
+                PlayMark(size: 38)
+                Text(c.alt.isEmpty ? "Recording" : c.alt).font(.text(15)).foregroundStyle(Theme.ink).lineLimit(1)
+                Spacer(minLength: 0)
+                Text(c.seconds.clock).font(.text(14)).monospacedDigit().foregroundStyle(Theme.dim)
+            }
+            .padding(10).background(Theme.raised, in: .rect(cornerRadius: 12))
+        }
+    }
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(draft.title.isEmpty ? (draft.clips.first?.type == .audio ? "Listen on winnick.io" : "Watch on winnick.io") : draft.title).font(.text(15, .semibold)).foregroundStyle(Theme.ink)
+            Text("winnick.io").font(.text(14)).foregroundStyle(Theme.dim)
+        }
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading).overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line) }
     }
 
     private func slice(_ l: Look, _ i: Int) -> [DraftPhoto] {

@@ -4,7 +4,7 @@ set -u
 K="$1"; APP="$2"; OUT="$3"; mkdir -p "$OUT"; ID=io.winnick.app
 lim() { perl -e 'alarm shift; exec @ARGV' "$@"; } # macOS has no "timeout"
 if [ "$K" = mac ]; then
-  for s in new post posts; do
+  for s in new clips record post posts; do
     "$APP/Contents/MacOS/WinnickIO" -demo $s >/tmp/mac.log 2>&1 & p=$!; sleep 10
     lim 20 screencapture -x "$OUT/mac-$s.png" && echo "mac-$s"; kill $p 2>/dev/null; sleep 1
   done; exit 0
@@ -16,7 +16,7 @@ u="$(lim 60 xcrun simctl create "wio $K" "$t")" || exit 1
 lim 60 xcrun simctl boot "$u"; lim 420 xcrun simctl bootstatus "$u" -b | tail -1
 lim 30 xcrun simctl status_bar "$u" override --time 9:41 --batteryState charged --batteryLevel 100 --wifiBars 3 --cellularBars 4
 lim 180 xcrun simctl install "$u" "$APP" || exit 1
-for s in posts new preview post connect; do
+for s in posts new clips clip record preview post connect; do
   lim 60 xcrun simctl launch --terminate-running-process "$u" $ID -demo $s >/dev/null || echo "launch $s failed"; sleep 10
   lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$K-$s.png" >/dev/null 2>&1 && echo "$K-$s"
 done

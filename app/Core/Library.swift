@@ -13,16 +13,20 @@ import Observation
     private(set) var hasOlder = false
     private(set) var isLoading = false
     var problem: String?
+    /// How much of a post's video and audio has gone up, from 0 to 1.
+    private(set) var progress: [String: Double] = [:]
 
     @ObservationIgnored let files: DraftFiles
     @ObservationIgnored var session: URLSession = .shared
+    @ObservationIgnored let uploads: Uploads
     @ObservationIgnored private let monitor = NWPathMonitor()
     @ObservationIgnored private var saves: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let settings = UserDefaults(suiteName: DraftFiles.group) ?? .standard
     @ObservationIgnored private let page = 25
 
-    init(files: DraftFiles = DraftFiles(), token: String? = TokenStore.read()) {
+    init(files: DraftFiles = DraftFiles(), token: String? = TokenStore.read(), uploads: Uploads? = nil) {
         self.files = files
+        self.uploads = uploads ?? Uploads(files: files)
         self.token = token
         drafts = files.all()
         if token != nil, let d = try? Data(contentsOf: cache), let p = try? API.decoder.decode([Post].self, from: d) { posts = p }
@@ -103,6 +107,7 @@ import Observation
         guard let api, !d.isEmpty else { return nil }
         // Photos still on this device count too, so the split across posts is right.
         var input = d.input(.publish)
+        input.clips = d.clips.map { Clip(type: $0.type, src: $0.remote?.src ?? "", w: $0.w, h: $0.h, seconds: $0.seconds, bytes: $0.bytes) }
         input.photos = d.photos.map { $0.remote ?? Photo(src: "/uploads/x.jpg", small: "/uploads/x.jpg", w: $0.w, h: $0.h) }
         return try? await api.preview(input)
     }
@@ -160,9 +165,11 @@ import Observation
             do {
                 let ready = try await Task.detached(priority: .userInitiated) { try await s.prepare() }.value
                 guard draft(id) != nil else { return }
-                let p = try files.add(ready, to: id)
-                change(id) { $0.photos.append(p) }
-            } catch { problem = error.localizedDescription }
+                switch ready {
+                case .photo(let r): let p = try files.add(r, to: id); change(id) { $0.photos.append(p) }
+                case .clip(let r): let c = try files.add(r, to: id); change(id) { $0.clips.append(c) }
+                }
+            } catch is CancellationError {} catch { problem = error.localizedDescription }
         }
     }
 
@@ -170,7 +177,7 @@ import Observation
     func close(_ id: String) {
         guard let d = draft(id), d.goal == nil else { return }
         if d.isEmpty && !d.onSite { return discard(id) }
-        if let p = post(id), d.photos.allSatisfy({ $0.remote != nil }), d.input(.save).matches(p) { return discard(id) }
+        if let p = post(id), d.photos.allSatisfy({ $0.remote != nil }), d.clips.allSatisfy({ $0.remote != nil }), d.input(.save).matches(p) { return discard(id) }
         if d.live { return set(id) { _ in } } // Edits to a live post wait for Update.
         set(id) { $0.goal = .save }
         Task { await send(id) }
@@ -186,8 +193,16 @@ import Observation
     /// Back to writing after something went wrong.
     func resume(_ id: String) { set(id) { $0.goal = nil; $0.problem = nil } }
 
+    /// Where to play a clip from: this device, or the site.
+    func address(_ c: DraftClip, in draft: String) -> URL { c.remote.map { API.url($0.src) } ?? files.clip(draft, c) }
+    func still(_ c: DraftClip, in draft: String) -> URL? {
+        guard c.type == .video else { return nil }
+        return c.remote?.smallPoster.map(API.url) ?? files.photo(draft, c.id, small: true)
+    }
+
     func discard(_ id: String) {
         saves[id]?.cancel()
+        if draft(id)?.clips.contains(where: { $0.remote == nil }) == true { uploads.cancel(id) }
         drafts.removeAll { $0.id == id }
         files.delete(id)
     }
@@ -223,6 +238,7 @@ import Observation
                 let r = try await api.upload(full: full, small: small, w: p.w, h: p.h)
                 set(id) { d in if let i = d.photos.firstIndex(where: { $0.id == p.id }) { d.photos[i].remote = r } }
             }
+            try await sendClips(start, api)
             guard let d = draft(id), d.goal == goal else { return }
             let input = d.input(goal)
             var post: Post
@@ -242,6 +258,36 @@ import Observation
             set(id) { $0.problem = error.localizedDescription }
             if error as? APIError == .signedOut { report(error) }
         }
+    }
+
+    private func sendClips(_ start: Draft, _ api: API) async throws {
+        let id = start.id, todo = start.clips.filter { $0.remote == nil }
+        guard !todo.isEmpty else { return }
+        defer { progress[id] = nil }
+        let total = Double(max(1, todo.reduce(0) { $0 + $1.bytes }))
+        var before = 0.0
+        for c in todo {
+            guard let now = draft(id), now.goal != nil else { return } // Back to writing.
+            guard now.clips.contains(where: { $0.id == c.id }) else { continue }
+            func keep(_ edit: (inout DraftClip) -> Void) { set(id) { d in if let i = d.clips.firstIndex(where: { $0.id == c.id }) { edit(&d.clips[i]) } } }
+            if c.type == .video, c.poster == nil {
+                let full = try Data(contentsOf: files.photo(id, c.id)), small = try Data(contentsOf: files.photo(id, c.id, small: true))
+                let p = try await api.upload(full: full, small: small, w: c.w, h: c.h)
+                keep { $0.poster = p.src }
+            }
+            let share = Double(c.bytes), base = before
+            let r = try await uploads.send(id, c, api) { [weak self] part in
+                Task { @MainActor in if self?.sending.contains(id) == true { self?.progress[id] = min(1, (base + part * share) / total) } }
+            }
+            keep { $0.remote = r }
+            before += share
+        }
+    }
+
+    /// The system wakes the app when a closed app's uploads are done. There's half a minute to publish what they were for.
+    func finishInBackground() async {
+        await sendWaiting()
+        for _ in 0..<50 where !sending.isEmpty { try? await Task.sleep(for: .milliseconds(500)) }
     }
 
     private func put(_ p: Post) {
@@ -271,19 +317,4 @@ import Observation
         self.posts = posts; self.drafts = drafts; self.accounts = accounts; token = "demo"; hasOlder = false
     }
     #endif
-}
-
-/// Where a photo comes from: a file, or something that loads when asked.
-struct PhotoSource: Sendable {
-    var prepare: @Sendable () async throws -> Prepared
-    static func file(_ url: URL) -> PhotoSource {
-        PhotoSource {
-            let open = url.startAccessingSecurityScopedResource()
-            defer { if open { url.stopAccessingSecurityScopedResource() } }
-            return try Prepared.make(url)
-        }
-    }
-    static func data(_ load: @escaping @Sendable () async throws -> Data?) -> PhotoSource {
-        PhotoSource { guard let d = try await load() else { throw Prepared.Unreadable() }; return try Prepared.make(d) }
-    }
 }

@@ -13,6 +13,8 @@ struct Composer: View {
     @State private var importFiles = false
     @State private var camera = false
     @State private var describing: DraftPhoto?
+    @State private var naming: DraftClip?
+    @State private var recording = false
     @State private var linking = false
     @State private var looking = false
     @State private var looks: [String: Look] = [:]
@@ -44,23 +46,27 @@ struct Composer: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
-        .photosPicker(isPresented: $pickPhotos, selection: $picked, maxSelectionCount: 20, selectionBehavior: .ordered, matching: .images)
+        .photosPicker(isPresented: $pickPhotos, selection: $picked, maxSelectionCount: 20, selectionBehavior: .ordered, matching: .any(of: [.images, .videos]))
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
-            add(items.map { i in .data { try await i.loadTransferable(type: Data.self) } })
+            add(items.map { i in
+                i.supportedContentTypes.contains { $0.conforms(to: .movie) } ? .clip { try await i.loadTransferable(type: BorrowedFile.self)?.url } : .data { try await i.loadTransferable(type: Data.self) }
+            })
         }
-        .fileImporter(isPresented: $importFiles, allowedContentTypes: [.image], allowsMultipleSelection: true) { r in
+        .fileImporter(isPresented: $importFiles, allowedContentTypes: [.image, .movie, .audio], allowsMultipleSelection: true) { r in
             if case .success(let urls) = r { add(urls.map(PhotoSource.file)) }
         }
-        .dropDestination(for: DroppedPhoto.self) { items, _ in
-            add(items.map { d in .data { d.data } })
+        .dropDestination(for: Dropped.self) { items, _ in
+            add(items.map { d in switch d { case .photo(let data): .data { data }; case .clip(let u): .clip { u } } })
             return !items.isEmpty
         } isTargeted: { hot = $0 }
         #if os(iOS)
-        .fullScreenCover(isPresented: $camera) { Camera { d in add([.data { d }]) }.ignoresSafeArea() }
+        .fullScreenCover(isPresented: $camera) { Camera { add([$0]) }.ignoresSafeArea() }
         #endif
         .sheet(item: $describing) { p in Describe(draft: id, photo: p) }
+        .sheet(item: $naming) { c in DescribeClip(draft: id, clip: c) }
+        .sheet(isPresented: $recording) { RecorderView { add([$0]) } }
         .sheet(isPresented: $looking) { LookSheet(draft: draft, looks: looks) }
         .alert("Add a Link", isPresented: $linking) {
             TextField("https://", text: $link).autocorrectionDisabled()
@@ -69,7 +75,7 @@ struct Composer: View {
         }
         .task(id: draft) {
             #if DEBUG
-            if Demo.isOn { looks = Demo.looks; looking = Demo.screen == "preview"; return }
+            if Demo.isOn { looks = Demo.looks; looking = Demo.screen == "preview"; recording = Demo.screen == "record"; return }
             #endif
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, let l = await library.looks(draft), !Task.isCancelled else { return }
@@ -92,7 +98,7 @@ struct Composer: View {
                         if t.contains("\n") { library.change(id) { $0.title = t.replacingOccurrences(of: "\n", with: "") }; handle.focus() }
                     }
                 editor.padding(.top, 14)
-                if !draft.photos.isEmpty || adding > 0 { photos(roomy).padding(.top, 20) }
+                if !draft.photos.isEmpty || !draft.clips.isEmpty || adding > 0 { photos(roomy).padding(.top, 20) }
                 #if os(macOS)
                 dropArea.padding(.top, 22)
                 #endif
@@ -120,8 +126,12 @@ struct Composer: View {
     private func photos(_ roomy: Bool) -> some View {
         ScrollView(.horizontal) {
             HStack(alignment: .top, spacing: 8) {
+                ForEach(draft.clips) { c in tile(c, roomy ? 160 : 138) }
                 ForEach(draft.photos) { p in tile(p, roomy ? 160 : 138) }
-                if adding > 0 { ProgressView().frame(width: 138, height: 138).background(Theme.card, in: .rect(cornerRadius: 12)) }
+                if adding > 0 {
+                    VStack(spacing: 10) { ProgressView(); Text("Getting Ready").font(.text(13, .medium, .caption)).foregroundStyle(Theme.dim) }
+                        .frame(width: roomy ? 160 : 138, height: roomy ? 160 : 138).background(Theme.card, in: .rect(cornerRadius: 12)).accessibilityElement(children: .combine)
+                }
             }
             .padding(.horizontal, roomy ? 0 : 20)
         }
@@ -160,6 +170,30 @@ struct Composer: View {
         }
     }
 
+    private func tile(_ c: DraftClip, _ size: CGFloat) -> some View {
+        Button { naming = c } label: {
+            ClipThumb(type: c.type, still: library.still(c, in: id), alt: c.alt, seconds: c.seconds, size: size)
+                .overlay(alignment: .bottomLeading) {
+                    Text(c.alt.isEmpty ? "Describe" : c.alt).font(.text(12, .bold, .caption)).foregroundStyle(c.alt.isEmpty ? Theme.accent : Theme.ink).lineLimit(1)
+                        .padding(.horizontal, 7).padding(.vertical, 2).background(Theme.bg.opacity(0.84), in: .rect(cornerRadius: 6)).padding(6)
+                }
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            Button { remove(c) } label: {
+                Image(systemName: "xmark").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.ink)
+                    .frame(width: 26, height: 26).background(Theme.bg.opacity(0.84), in: .circle).padding(6).contentShape(.rect)
+            }
+            .buttonStyle(.plain).accessibilityLabel(c.type == .video ? "Remove Video" : "Remove Recording")
+        }
+        .contextMenu {
+            Button("Edit Description") { naming = c }
+            if draft.clips.first?.id != c.id { Button("Move to the Front") { library.change(id) { d in if let i = d.clips.firstIndex(where: { $0.id == c.id }) { d.clips.insert(d.clips.remove(at: i), at: 0) } } } }
+            Button("Remove", role: .destructive) { remove(c) }
+        }
+    }
+    private func remove(_ c: DraftClip) { withAnimation { library.change(id) { $0.clips.removeAll { $0.id == c.id } } } }
+
     private func remove(_ p: DraftPhoto) { withAnimation { library.change(id) { $0.photos.removeAll { $0.id == p.id } } } }
     private func move(_ p: DraftPhoto, to: Int) {
         library.change(id) { d in
@@ -177,7 +211,7 @@ struct Composer: View {
     #if os(macOS)
     private var dropArea: some View {
         Button { importFiles = true } label: {
-            Text("Drop photos here, or click to choose").font(.text(15)).foregroundStyle(hot ? Theme.accent : Theme.dim)
+            Text("Drop photos, video or audio here, or click to choose").font(.text(15)).foregroundStyle(hot ? Theme.accent : Theme.dim)
                 .frame(maxWidth: .infinity, minHeight: 74)
                 .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(hot ? Theme.accent : Color(hex: 0x57514A), style: .init(lineWidth: 1.5, dash: [5, 4])) }
                 .contentShape(.rect)
@@ -238,6 +272,11 @@ struct Composer: View {
             Button("Italic", systemImage: "italic") { handle.wrap("*", "*") }.keyboardShortcut("i")
             Button("Link", systemImage: "link") { startLink() }.keyboardShortcut("k")
         }
+        ToolbarSpacer(.fixed)
+        ToolbarItemGroup {
+            Button("Photos", systemImage: "photo") { pickPhotos = true }
+            Button("Voice Note", systemImage: "mic") { recording = true }
+        }
         ToolbarSpacer(.flexible)
         #endif
         ToolbarItem(placement: .primaryAction) {
@@ -254,8 +293,9 @@ struct Composer: View {
                 Button("Photo Library", systemImage: "photo.on.rectangle") { pickPhotos = true }
                 Button("Files", systemImage: "folder") { importFiles = true }
                 if UIPasteboard.general.hasImages { Button("Paste", systemImage: "doc.on.clipboard") { paste() } }
-            } label: { icon("photo", "Add Photos") } primaryAction: { pickPhotos = true }
-            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { camera = true } label: { icon("camera", "Take a Photo") } }
+            } label: { icon("photo", "Add Photos or Video") } primaryAction: { pickPhotos = true }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { camera = true } label: { icon("camera", "Take a Photo or Video") } }
+            Button { recording = true } label: { icon("mic", "Record a Voice Note") }
             Button { startLink() } label: { icon("link", "Add a Link") }
             Button { handle.wrap("**", "**") } label: { icon("bold", "Bold") }.keyboardShortcut("b")
             Button { handle.wrap("*", "*") } label: { icon("italic", "Italic") }.keyboardShortcut("i")
@@ -291,9 +331,20 @@ struct Composer: View {
     }
 }
 
-struct DroppedPhoto: Transferable {
-    var data: Data
-    static var transferRepresentation: some TransferRepresentation { DataRepresentation(importedContentType: .image) { DroppedPhoto(data: $0) } }
+/// A video or recording from another app, copied before that app takes it back.
+struct BorrowedFile: Transferable {
+    var url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { BorrowedFile(url: try PreparedClip.keep($0.file)) }
+    }
+}
+enum Dropped: Transferable {
+    case photo(Data), clip(URL)
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { Dropped.clip(try PreparedClip.keep($0.file)) }
+        FileRepresentation(importedContentType: .audio) { Dropped.clip(try PreparedClip.keep($0.file)) }
+        DataRepresentation(importedContentType: .image) { Dropped.photo($0) }
+    }
 }
 
 /// The words that describe a photo to people who can't see it.
@@ -338,6 +389,48 @@ struct Describe: View {
     }
 }
 
+struct DescribeClip: View {
+    var draft: String
+    var clip: DraftClip
+    @Environment(Library.self) private var library
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    let url = library.address(clip, in: draft)
+                    if clip.type == .video {
+                        Film(url: url, still: library.still(clip, in: draft), w: clip.w, h: clip.h, alt: clip.alt).frame(maxHeight: 340).clipShape(.rect(cornerRadius: 14))
+                    } else { SoundBar(url: url, seconds: clip.seconds, alt: "") }
+                    TextField("Description", text: $text, prompt: Text(clip.type == .video ? "What happens in this video?" : "What’s this recording?").foregroundStyle(Theme.faint), axis: .vertical)
+                        .textFieldStyle(.plain).font(.text(18)).foregroundStyle(Theme.ink).lineLimit(2...8)
+                    Text(clip.type == .video ? "For people using a screen reader. It goes to every network with the video." : "Shown under the player on winnick.io, and sent along to Mastodon.").font(.text(15, .regular, .subheadline)).foregroundStyle(Theme.dim)
+                }
+                .padding(20)
+            }
+            .background(Theme.bg).navigationTitle(clip.type == .video ? "Video Description" : "Recording Description")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { save() } }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 480, height: 560)
+        #endif
+        .preferredColorScheme(.dark)
+        .onAppear { text = clip.alt }
+    }
+    private func save() {
+        library.change(draft) { d in if let i = d.clips.firstIndex(where: { $0.id == clip.id }) { d.clips[i].alt = text.trimmingCharacters(in: .whitespacesAndNewlines) } }
+        dismiss()
+    }
+}
+
 /// While a post goes out, or when it couldn't.
 struct SendingView: View {
     var id: String
@@ -352,6 +445,11 @@ struct SendingView: View {
                     Button("Keep Editing") { library.resume(id) }.font(.text(16, .semibold)).foregroundStyle(Theme.link).buttonStyle(.plain).padding(12)
                     Button("Try Again") { library.publish(id) }.buttonStyle(MainButton())
                 }
+            } else if let part = library.progress[id] {
+                ProgressView(value: part).tint(Theme.accent).frame(maxWidth: 280)
+                Text("Uploading, \(Int(part * 100))%").font(.text(18, .medium)).monospacedDigit().foregroundStyle(Theme.soft)
+                Text("You can leave the app. It keeps going and publishes when it’s done.").font(.text(16)).foregroundStyle(Theme.dim).frame(maxWidth: 360)
+                Button("Keep Editing") { library.resume(id) }.font(.text(16, .semibold)).foregroundStyle(Theme.link).buttonStyle(.plain).padding(12)
             } else if library.sending.contains(id) {
                 ProgressView().controlSize(.large)
                 Text(d?.live == true ? "Updating…" : "Publishing…").font(.text(18, .medium)).foregroundStyle(Theme.soft)
@@ -367,12 +465,15 @@ struct SendingView: View {
 
 #if os(iOS)
 struct Camera: UIViewControllerRepresentable {
-    var took: (Data) -> Void
+    var took: (PhotoSource) -> Void
     @Environment(\.dismiss) private var dismiss
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let c = UIImagePickerController()
         c.sourceType = .camera
+        c.mediaTypes = [UTType.image.identifier, UTType.movie.identifier]
+        c.videoQuality = .typeHigh
+        c.videoMaximumDuration = 600
         c.delegate = context.coordinator
         return c
     }
@@ -381,7 +482,8 @@ struct Camera: UIViewControllerRepresentable {
         let parent: Camera
         init(_ p: Camera) { parent = p }
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let i = info[.originalImage] as? UIImage, let d = i.jpegData(compressionQuality: 0.95) { parent.took(d) }
+            if let u = (info[.mediaURL] as? URL).flatMap({ try? PreparedClip.keep($0) }) { parent.took(.clip { u }) }
+            else if let i = info[.originalImage] as? UIImage, let d = i.jpegData(compressionQuality: 0.95) { parent.took(.data { d }) }
             parent.dismiss()
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }

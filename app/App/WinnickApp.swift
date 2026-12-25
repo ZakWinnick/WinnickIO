@@ -9,7 +9,8 @@ import SwiftUI
         #if DEBUG
         if let screen = Demo.screen { _library = State(initialValue: Demo.library(screen)); return }
         #endif
-        let l = Library()
+        let files = DraftFiles()
+        let l = Library(files: files, uploads: .background(files))
         l.watchConnection()
         _library = State(initialValue: l)
     }
@@ -23,6 +24,7 @@ import SwiftUI
         Settings { SettingsView().environment(library).environment(nav).frame(width: 460, height: 420).preferredColorScheme(.dark) }
         #else
         WindowGroup { root }.commands { commands }
+            .backgroundTask(.urlSession(Uploads.id)) { await library.finishInBackground() }
         #endif
     }
 

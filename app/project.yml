@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "1.1"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: 9KV4L2R733
     CODE_SIGN_STYLE: Automatic
@@ -36,7 +36,8 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.social-networking
         ITSAppUsesNonExemptEncryption: false
-        NSCameraUsageDescription: Take photos for your posts.
+        NSCameraUsageDescription: Take photos and videos for your posts.
+        NSMicrophoneUsageDescription: Record voice notes, and sound for your videos.
         UILaunchScreen: { UIColorName: LaunchBackground }
         UISupportedInterfaceOrientations: &turns [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight, UIInterfaceOrientationPortraitUpsideDown]
         UIAppFonts: &fonts [Archivo-Bold.ttf, Archivo-SemiBold.ttf, Manrope-Bold.ttf, Manrope-Medium.ttf, Manrope-Regular.ttf, Manrope-SemiBold.ttf]
@@ -64,10 +65,8 @@ targets:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController
           NSExtensionAttributes:
-            NSExtensionActivationRule:
-              NSExtensionActivationSupportsImageWithMaxCount: 20
-              NSExtensionActivationSupportsWebURLWithMaxCount: 1
-              NSExtensionActivationSupportsText: true
+            # Photos, video, audio, links and words. The simple form of this rule can't name audio.
+            NSExtensionActivationRule: 'SUBQUERY(extensionItems, $i, SUBQUERY($i.attachments, $a, ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.image" || ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.movie" || ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.audio" || ANY $a.registeredTypeIdentifiers UTI-EQUALS "public.url" || ANY $a.registeredTypeIdentifiers UTI-CONFORMS-TO "public.plain-text").@count > 0).@count > 0'
   Tests:
     type: bundle.unit-test
     platform: iOS

@@ -20,6 +20,9 @@ struct API: Sendable {
     /// Photo addresses from the site are relative.
     static func url(_ path: String) -> URL { URL(string: path, relativeTo: site)!.absoluteURL }
 
+    struct Started: Decodable { var key: String; var upload: String; var part: Int }
+    private struct Start: Encodable { var ext: String; var bytes: Int }
+    private struct Finish: Encodable { struct Part: Encodable { var n: Int; var etag: String }; var key: String; var upload: String; var parts: [Part] }
     private struct Problem: Decodable { var error: String }
     private struct List: Decodable { var posts: [Post] }
     private struct Empty: Codable {}
@@ -50,6 +53,17 @@ struct API: Sendable {
         return try await send(request("POST", "media", type: "multipart/form-data; boundary=\(boundary)", body: d, timeout: 180))
     }
 
+    func startClip(ext: String, bytes: Int) async throws -> Uploads.Progress {
+        let s: Started = try await call("POST", "media/clips", json: Start(ext: ext, bytes: bytes))
+        return .init(key: s.key, upload: s.upload, part: s.part, bytes: bytes)
+    }
+    func partRequest(_ p: Uploads.Progress, _ n: Int) -> URLRequest {
+        request("PUT", "media/clips/part", query: ["key": p.key, "upload": p.upload, "n": "\(n)"], type: "application/octet-stream", timeout: 300)
+    }
+    func finish(_ p: Uploads.Progress) async throws -> Clip {
+        try await call("POST", "media/clips/finish", json: Finish(key: p.key, upload: p.upload, parts: p.etags.compactMap { k, v in Int(k).map { .init(n: $0, etag: v) } }.sorted { $0.n < $1.n }))
+    }
+
     private func request(_ method: String, _ path: String, query: [String: String] = [:], type: String? = nil, body: Data? = nil, timeout: TimeInterval = 30) -> URLRequest {
         var url = Self.site.appending(path: "api/" + path)
         if !query.isEmpty { url.append(queryItems: query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }) }
@@ -72,18 +86,23 @@ struct API: Sendable {
     private func send<T: Decodable>(_ r: URLRequest) async throws -> T {
         let data: Data, response: URLResponse
         do { (data, response) = try await session.data(for: r) } catch let e as URLError {
-            switch e.code {
-            case .cancelled: throw CancellationError()
-            case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff: throw APIError.offline
-            default: throw APIError.server(0, e.localizedDescription)
-            }
+            if e.code == .cancelled { throw CancellationError() }
+            throw Self.problem(e)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 401 { throw APIError.signedOut }
-        guard (200..<300).contains(status) else {
-            throw APIError.server(status, (try? JSONDecoder().decode(Problem.self, from: data))?.error ?? "winnick.io had a problem (\(status)). Try again.")
-        }
+        guard (200..<300).contains(status) else { throw Self.problem(status, data) }
         return try Self.decoder.decode(T.self, from: data)
+    }
+
+    static func problem(_ e: Error) -> APIError {
+        switch (e as? URLError)?.code {
+        case .notConnectedToInternet, .networkConnectionLost, .timedOut, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff: .offline
+        default: .server(0, e.localizedDescription)
+        }
+    }
+    static func problem(_ status: Int, _ data: Data) -> APIError {
+        if status == 401 { return .signedOut }
+        return .server(status, (try? JSONDecoder().decode(Problem.self, from: data))?.error ?? "winnick.io had a problem (\(status)). Try again.")
     }
 
     static let decoder: JSONDecoder = {
