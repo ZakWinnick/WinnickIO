@@ -52,11 +52,37 @@ jobs:
           device="$(xcrun simctl list devices available | grep -oE '^ +iPhone 1[0-9][^(]*' | head -1 | xargs)"
           xcodebuild test-without-building -project WinnickIO.xcodeproj -scheme WinnickIO -destination "platform=iOS Simulator,name=$device" \
             -derivedDataPath .build 2>&1 | tee out/test.log | grep -E "✔|✘|error|Test run|TEST" || { tail -60 out/test.log; exit 1; }
-      - name: Screenshots
-        if: "!cancelled() && github.ref != 'refs/heads/main'"
+      - name: Pack the apps
+        if: '!cancelled()'
         run: |
-          bash shots.sh "$(find .build/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" "$(find .build-mac/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" out
-          for f in out/*.png; do sips -Z 1500 "$f" >/dev/null; done
+          ditto -c -k --keepParent "$(find .build/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" ios.zip
+          ditto -c -k --keepParent "$(find .build-mac/Build/Products -maxdepth 2 -name WinnickIO.app | head -1)" mac.zip
+      - if: '!cancelled()'
+        uses: actions/upload-artifact@v4
+        with: { name: built, path: 'app/*.zip', retention-days: 2 }
       - if: always()
         uses: actions/upload-artifact@v4
-        with: { name: app, path: app/out, retention-days: 7 }
+        with: { name: logs, path: app/out, retention-days: 7 }
+
+  screenshots:
+    needs: build
+    if: "!cancelled() && github.ref != 'refs/heads/main'"
+    runs-on: xcode-27
+    timeout-minutes: 20
+    continue-on-error: true
+    strategy: { fail-fast: false, matrix: { device: [iphone, ipad, duo, mac] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with: { name: built }
+      - run: |
+          newest="$(ls -d /Applications/Xcode_*.app 2>/dev/null | sort -V | tail -1)"
+          [ -n "$newest" ] && sudo xcode-select -s "$newest"
+          [ "${{ matrix.device }}" = mac ] && zip=mac.zip || zip=ios.zip
+          ditto -x -k "$zip" built
+          bash app/shots.sh "${{ matrix.device }}" "$PWD/built/WinnickIO.app" shots
+          for f in shots/*.png; do sips -Z 1500 "$f" >/dev/null; done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'shots-${{ matrix.device }}', path: shots, if-no-files-found: ignore, retention-days: 7 }

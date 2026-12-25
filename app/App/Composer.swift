@@ -6,20 +6,22 @@ struct Composer: View {
     var id: String
     @Environment(Library.self) private var library
     @Environment(Navigator.self) private var nav
-    @State private var selection: TextSelection?
+    @State private var handle = EditorHandle()
+    private let starting: Bool
     @State private var picked: [PhotosPickerItem] = []
     @State private var pickPhotos = false
     @State private var importFiles = false
     @State private var camera = false
     @State private var describing: DraftPhoto?
     @State private var linking = false
-    @State private var link = ""
     @State private var looking = false
     @State private var looks: [String: Look] = [:]
     @State private var adding = 0
     @State private var hot = false
-    @FocusState private var focus: Field?
-    private enum Field { case title, body }
+    @State private var link = ""
+    @FocusState private var titling: Bool
+
+    init(id: String, starting: Bool) { self.id = id; self.starting = starting }
 
     private var draft: Draft { library.draft(id) ?? Draft() }
     private func bind<T>(_ key: WritableKeyPath<Draft, T>) -> Binding<T> {
@@ -75,7 +77,6 @@ struct Composer: View {
         }
         .onAppear {
             library.resume(id)
-            if draft.isEmpty && !Demo.isOn { focus = .body }
         }
         // Going to the background saves the last words at once.
         .onDisappear { if nav.open != .draft(id) { library.close(id) } }
@@ -86,11 +87,11 @@ struct Composer: View {
             VStack(alignment: .leading, spacing: 0) {
                 TextField("Title", text: bind(\.title), prompt: Text("Title (Optional)").foregroundStyle(Theme.faint), axis: .vertical)
                     .font(.head(roomy ? 28 : 24)).tracking(-0.4).foregroundStyle(Theme.ink).textFieldStyle(.plain)
-                    .focused($focus, equals: .title).submitLabel(.next)
+                    .focused($titling).submitLabel(.next)
                     .onChange(of: draft.title) { _, t in
-                        if t.contains("\n") { library.change(id) { $0.title = t.replacingOccurrences(of: "\n", with: "") }; focus = .body }
+                        if t.contains("\n") { library.change(id) { $0.title = t.replacingOccurrences(of: "\n", with: "") }; handle.focus() }
                     }
-                editor.padding(.top, 10)
+                editor.padding(.top, 14)
                 if !draft.photos.isEmpty || adding > 0 { photos(roomy).padding(.top, 20) }
                 #if os(macOS)
                 dropArea.padding(.top, 22)
@@ -107,19 +108,11 @@ struct Composer: View {
         #endif
     }
 
-    /// Grows with the words: a hidden copy of the text sets the height.
     private var editor: some View {
-        ZStack(alignment: .topLeading) {
-            Text(draft.body.isEmpty ? " " : draft.body + "\n ").font(.text(19)).lineSpacing(5).opacity(0).padding(.vertical, 8).accessibilityHidden(true)
-                .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
-            if draft.body.isEmpty {
-                Text("What’s going on?").font(.text(19)).foregroundStyle(Theme.faint).padding(.vertical, 8).allowsHitTesting(false).accessibilityHidden(true)
+        PostEditor(text: bind(\.body), handle: handle, startWriting: starting, gotPhotos: add)
+            .overlay(alignment: .topLeading) {
+                if draft.body.isEmpty { Text("What’s going on?").font(.text(19)).foregroundStyle(Theme.faint).allowsHitTesting(false).accessibilityHidden(true) }
             }
-            TextEditor(text: bind(\.body), selection: $selection)
-                .font(.text(19)).lineSpacing(5).foregroundStyle(Theme.ink).tint(Theme.accent)
-                .scrollContentBackground(.hidden).scrollDisabled(true).focused($focus, equals: .body)
-                .padding(.horizontal, -5).accessibilityLabel("Post")
-        }
     }
 
     // MARK: Photos
@@ -251,8 +244,8 @@ struct Composer: View {
         }
         #if os(macOS)
         ToolbarItemGroup {
-            Button("Bold", systemImage: "bold") { wrap("**", "**") }.keyboardShortcut("b")
-            Button("Italic", systemImage: "italic") { wrap("*", "*") }.keyboardShortcut("i")
+            Button("Bold", systemImage: "bold") { handle.wrap("**", "**") }.keyboardShortcut("b")
+            Button("Italic", systemImage: "italic") { handle.wrap("*", "*") }.keyboardShortcut("i")
             Button("Link", systemImage: "link") { startLink() }.keyboardShortcut("k")
         }
         #endif
@@ -268,8 +261,8 @@ struct Composer: View {
             } label: { icon("photo", "Add Photos") } primaryAction: { pickPhotos = true }
             if UIImagePickerController.isSourceTypeAvailable(.camera) { Button { camera = true } label: { icon("camera", "Take a Photo") } }
             Button { startLink() } label: { icon("link", "Add a Link") }
-            Button { wrap("**", "**") } label: { icon("bold", "Bold") }.keyboardShortcut("b")
-            Button { wrap("*", "*") } label: { icon("italic", "Italic") }.keyboardShortcut("i")
+            Button { handle.wrap("**", "**") } label: { icon("bold", "Bold") }.keyboardShortcut("b")
+            Button { handle.wrap("*", "*") } label: { icon("italic", "Italic") }.keyboardShortcut("i")
             Spacer(minLength: 0)
             if !roomy && !draft.live {
                 Button { looking = true } label: { Label("Preview", systemImage: "eye").font(.text(15, .semibold)).padding(.horizontal, 14).frame(minHeight: 44) }.disabled(looks.isEmpty)
@@ -287,17 +280,6 @@ struct Composer: View {
     }
     #endif
 
-    private var chosen: Range<String.Index> {
-        let end = draft.body.endIndex
-        guard let selection, case .selection(let r) = selection.indices, r.upperBound <= end else { return end..<end }
-        return r
-    }
-    private func wrap(_ before: String, _ after: String) {
-        let (text, cursor) = Markup.wrap(draft.body, chosen, before, after)
-        library.change(id) { $0.body = text }
-        selection = TextSelection(insertionPoint: cursor)
-        focus = .body
-    }
     private func startLink() {
         link = ""
         #if os(iOS)
@@ -309,7 +291,7 @@ struct Composer: View {
         var u = link.trimmingCharacters(in: .whitespaces)
         guard !u.isEmpty else { return }
         if !u.contains("://") { u = "https://" + u }
-        if chosen.isEmpty { wrap(u, "") } else { wrap("[", "](\(u))") }
+        if handle.hasSelection { handle.wrap("[", "](\(u))") } else { handle.wrap(u, "") }
     }
 }
 

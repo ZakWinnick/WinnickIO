@@ -138,14 +138,4 @@ enum Markup {
     }
 
     static func plain(_ body: String) -> String { String(rich(body).characters) }
-
-    /// Wraps the chosen words, or drops the marks at the cursor. Returns the new text and where the cursor goes.
-    static func wrap(_ text: String, _ range: Range<String.Index>, _ before: String, _ after: String) -> (String, String.Index) {
-        let chosen = String(text[range])
-        var out = text
-        out.replaceSubrange(range, with: before + chosen + after)
-        let start = text.distance(from: text.startIndex, to: range.lowerBound)
-        let offset = chosen.isEmpty ? start + before.count : start + before.count + chosen.count + after.count
-        return (out, out.index(out.startIndex, offsetBy: offset))
-    }
 }

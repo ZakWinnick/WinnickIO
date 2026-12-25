@@ -164,12 +164,18 @@ struct TextTests {
         #expect(Markup.plain("Hi [there](https://a.example) **you**") == "Hi there you")
         #expect(Markup.markdown("1 < 2 and a > b") == "1 < 2 and a > b")
     }
-    @Test func marksWrapTheChosenWords() {
-        let t = "one two"
-        let (a, c) = Markup.wrap(t, t.range(of: "two")!, "[", "](https://x.y)")
-        #expect(a == "one [two](https://x.y)" && c == a.endIndex)
-        let (b, d) = Markup.wrap(t, t.endIndex..<t.endIndex, "**", "**")
-        #expect(b == "one two****" && b.distance(from: b.startIndex, to: d) == 9)
+    private func found(_ t: String, _ s: Highlight.Style) -> [String] { Highlight.spans(t).filter { $0.style == s }.map { (t as NSString).substring(with: $0.range) } }
+
+    @Test func markdownIsStyledAsItIsTyped() {
+        let t = "# Big 🎉\nOut with the [Bay_Area_Club](https://a.example/x_y_z) **today** and *so* much _fun_.\n> Quoted\nSee https://b.example/one_two_three."
+        #expect(found(t, .heading) == ["Big 🎉"] && found(t, .quote) == ["> Quoted"])
+        #expect(found(t, .link) == ["Bay_Area_Club", "https://b.example/one_two_three"])
+        #expect(found(t, .bold) == ["today"] && found(t, .italic) == ["so", "fun"])
+        #expect(found("2 * 3 * 4, snake_case_name, **open", .bold).isEmpty && found("2 * 3 * 4, snake_case_name", .italic).isEmpty)
+    }
+    @Test func addressesAreRecognized() {
+        #expect(Highlight.address(" https://a.example/b?c=1 ") == "https://a.example/b?c=1")
+        #expect(Highlight.address("see https://a.example") == nil && Highlight.address("words") == nil && Highlight.address(nil) == nil)
     }
     @Test func deliveryReadsPlainly() throws {
         let json = #"{"id":"a","path":"/x","title":"","label":null,"body":"x","photos":[],"tags":[],"status":"published","crosspost":["bluesky","mastodon"],"published_at":"2026-12-25T18:00:00.000Z","updated_at":"2026-12-25T18:00:00Z","url":"https://winnick.io/x","crossposts":[{"service":"mastodon","status":"failed","url":null,"error":"Down","attempts":1},{"service":"instagram","status":"sent","url":"https://i.g","error":null,"attempts":0}]}"#
