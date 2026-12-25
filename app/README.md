@@ -21,6 +21,6 @@ To try it with sample content, run a debug build with `-demo posts` (or `new`, `
 
 ## TestFlight
 
-Uploads run from the `winnickio-app` branch of [RivianSpotter](https://github.com/ZakWinnick/RivianSpotter/tree/winnickio-app), because that repository already holds the App Store Connect key and GitHub secrets can't be copied out. It builds this folder from `main`. To start one, push a tag there named `winnickio/<anything>`.
+Uploads run from the `winnickio-app` branch of [RivianSpotter](https://github.com/ZakWinnick/RivianSpotter/tree/winnickio-app), because that repository already holds the App Store Connect key and GitHub secrets can't be copied out. It builds this folder from `main`. To start one, change `run.txt` there; its README has the two options.
 
 The app's record in App Store Connect uses the bundle ID `io.winnick.app`.
