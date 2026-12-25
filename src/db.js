@@ -2,17 +2,18 @@ import { marked } from 'marked';
 import { HttpError, random, slugify, ymd, htmlToText } from './util.js';
 
 const now = () => new Date().toISOString();
-const kindOf = (p) => (p.title ? 'post' : p.photos.length ? 'photo' : 'note');
+const kindOf = (p) => (p.title ? 'post' : p.clips.some((c) => c.type === 'video') ? 'clip' : p.photos.length ? 'photo' : p.clips.length ? 'sound' : 'note');
 
 export const row = (r) => {
   if (!r) return null;
-  const p = { ...r, photos: JSON.parse(r.photos), tags: JSON.parse(r.tags), crosspost: JSON.parse(r.crosspost) };
+  const p = { ...r, photos: JSON.parse(r.photos), clips: JSON.parse(r.clips || '[]'), tags: JSON.parse(r.tags), crosspost: JSON.parse(r.crosspost) };
   return { ...p, kind: kindOf(p) };
 };
 
 const WHERE = {
-  posts: "photos = '[]' OR title <> ''",
+  posts: `(photos = '[]' AND clips NOT LIKE '%"type":"video"%') OR title <> ''`,
   photos: "photos <> '[]'",
+  videos: `clips LIKE '%"type":"video"%'`,
 };
 
 /** The merged home feed: posts, notes, photos, videos and podcast episodes, newest first. */
@@ -41,6 +42,7 @@ export const postById = async (db, id) => row(await db.prepare('SELECT * FROM po
 export const crosspostsFor = async (db, id) => (await db.prepare('SELECT service, status, url, error, attempts FROM crossposts WHERE post_id = ? ORDER BY service').bind(id).all()).results;
 
 const SRC = /^\/uploads\/[\w./-]+$/;
+export const CLIP = /^\/uploads\/(20\d\d\/[\w-]{12}\.(mp4|m4a|mp3))$/;
 function clean(input, prev = {}) {
   const str = (k, max) => {
     const v = input[k] === undefined ? prev[k] ?? '' : input[k] ?? '';
@@ -58,14 +60,21 @@ function clean(input, prev = {}) {
     const small = SRC.test(p.small || '') && !p.small.includes('..') ? p.small : p.src;
     return { src: p.src, small, w: p.w | 0, h: p.h | 0, alt: String(p.alt || '').slice(0, 1500), ...(p.gallery === false ? { gallery: false } : {}) };
   });
+  const clips = list('clips').map((c) => {
+    if (!CLIP.test(c?.src || '')) throw new HttpError(400, 'Each clip needs a src from /api/media/clips.');
+    const type = c.src.endsWith('.mp4') ? 'video' : 'audio';
+    const poster = SRC.test(c.poster || '') && !c.poster.includes('..') ? c.poster : undefined;
+    return { type, src: c.src, ...(type === 'video' ? { poster, w: c.w | 0, h: c.h | 0 } : {}), seconds: Math.max(0, Math.round(+c.seconds || 0)), bytes: Math.max(0, Math.round(+c.bytes || 0)), alt: String(c.alt || '').slice(0, 1500) };
+  });
+  if (clips.length > 10) throw new HttpError(400, 'A post can have up to 10 videos and recordings.');
   const status = input.status ?? prev.status ?? 'published';
   if (!['published', 'draft'].includes(status)) throw new HttpError(400, 'status must be published or draft.');
   const out = {
-    title: str('title', 300).trim(), label: str('label', 80).trim() || null, body: str('body', 200000).trim(), photos, status,
+    title: str('title', 300).trim(), label: str('label', 80).trim() || null, body: str('body', 200000).trim(), photos, clips, status,
     tags: list('tags').map((t) => String(t).slice(0, 60)),
     crosspost: [...new Set(list('crosspost'))].filter((s) => s === 'bluesky' || s === 'mastodon'),
   };
-  if (!out.title && !out.body && !photos.length) throw new HttpError(400, 'Nothing to post yet.');
+  if (!out.title && !out.body && !photos.length && !clips.length) throw new HttpError(400, 'Nothing to post yet.');
   return out;
 }
 
@@ -73,7 +82,7 @@ const render = (md) => marked.parse(md, { gfm: true, breaks: true, async: false 
 
 async function freePath(db, p, when, id) {
   const [y, m, d] = ymd(when).split('-');
-  const base = slugify(p.title || htmlToText(render(p.body)).text) || slugify(p.label) || 'photo';
+  const base = slugify(p.title || htmlToText(render(p.body)).text) || slugify(p.label) || (p.photos.length || !p.clips.length ? 'photo' : p.clips[0].type);
   for (let n = 1; ; n++) {
     const path = `/${y}/${m}/${d}/${base}${n > 1 ? '-' + n : ''}.html`;
     const hit = await db.prepare('SELECT id FROM posts WHERE path = ?').bind(path).first();
@@ -94,8 +103,8 @@ export async function createPost(db, input) {
   const existing = await postById(db, id);
   if (existing) return { post: existing, created: false };
   const path = await freePath(db, p, when, id);
-  await db.prepare('INSERT INTO posts (id, path, title, label, body, html, photos, tags, status, crosspost, published_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)')
-    .bind(id, path, p.title, p.label, p.body, render(p.body), JSON.stringify(p.photos), JSON.stringify(p.tags), p.status, JSON.stringify(p.crosspost), when, now()).run();
+  await db.prepare('INSERT INTO posts (id, path, title, label, body, html, photos, clips, tags, status, crosspost, published_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)')
+    .bind(id, path, p.title, p.label, p.body, render(p.body), JSON.stringify(p.photos), JSON.stringify(p.clips), JSON.stringify(p.tags), p.status, JSON.stringify(p.crosspost), when, now()).run();
   return { post: await postById(db, id), created: true };
 }
 
@@ -107,8 +116,8 @@ export async function updatePost(db, id, input) {
   if (prev.status === 'published' && p.status === 'draft') throw new HttpError(400, 'A published post can’t go back to draft. Delete it instead.');
   const when = goesLive ? now() : prev.published_at;
   const path = prev.status === 'draft' ? await freePath(db, p, when, id) : prev.path;
-  await db.prepare('UPDATE posts SET path=?, title=?, label=?, body=?, html=?, photos=?, tags=?, status=?, crosspost=?, published_at=?, updated_at=? WHERE id=?')
-    .bind(path, p.title, p.label, p.body, render(p.body), JSON.stringify(p.photos), JSON.stringify(p.tags), p.status, JSON.stringify(p.crosspost), when, now(), id).run();
+  await db.prepare('UPDATE posts SET path=?, title=?, label=?, body=?, html=?, photos=?, clips=?, tags=?, status=?, crosspost=?, published_at=?, updated_at=? WHERE id=?')
+    .bind(path, p.title, p.label, p.body, render(p.body), JSON.stringify(p.photos), JSON.stringify(p.clips), JSON.stringify(p.tags), p.status, JSON.stringify(p.crosspost), when, now(), id).run();
   return { post: await postById(db, id), goesLive };
 }
 

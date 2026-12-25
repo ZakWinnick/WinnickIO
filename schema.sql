@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS posts (
   body TEXT NOT NULL DEFAULT '',
   html TEXT NOT NULL DEFAULT '',
   photos TEXT NOT NULL DEFAULT '[]',
+  clips TEXT NOT NULL DEFAULT '[]', -- Video and audio
   tags TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'published',
   crosspost TEXT NOT NULL DEFAULT '[]',

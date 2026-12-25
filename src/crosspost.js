@@ -1,5 +1,5 @@
 import { htmlToText, decode, HttpError } from './util.js';
-import { getSetting, setSetting } from './db.js';
+import { getSetting, setSetting, row } from './db.js';
 import { seal, unseal } from './auth.js';
 
 export const LIMITS = { bluesky: 300, mastodon: 500 };
@@ -15,6 +15,16 @@ function cut(s, max) {
 }
 
 const PHOTOS = { bluesky: 10, mastodon: 4 }; // Per post.
+
+/** Why a video or recording can't go to a network as itself. Null when it can. */
+function refusal(service, c) {
+  if (service === 'bluesky') {
+    if (c.type === 'audio') return 'Bluesky doesn’t take audio, so this links to winnick.io.';
+    if (c.seconds > 600) return 'Bluesky stops at 10 minutes, so this links to winnick.io.';
+    if (c.bytes > 300e6) return 'Bluesky stops at 300 MB, so this links to winnick.io.';
+  } else if (c.bytes > 99 * 1024 * 1024) return 'Mastodon stops at 99 MB, so this links to winnick.io.';
+  return null;
+}
 const THREAD = 10; // Past this many posts, the first one links to the rest instead.
 
 /** Photos inside the writing, in order. */
@@ -60,8 +70,9 @@ function split(text, service) {
 }
 
 /**
- * What a post looks like on another network: { posts: [{ text, links, photos }], whole }.
- * It goes out as a native post, with no link back. Long writing and extra photos become a thread.
+ * What a post looks like on another network: { posts: [{ text, links, photos, clip, card }], whole, note }.
+ * It goes out as a native post, with no link back. Long writing, extra photos and each video become a thread.
+ * A video or recording the network won't take becomes a link here, and note says why.
  * Only writing too long for a sensible thread (whole: false) opens there and links here for the rest.
  */
 export function compose(post, service, siteUrl) {
@@ -82,12 +93,29 @@ export function compose(post, service, siteUrl) {
     links = [];
   }
   const photos = [...post.photos, ...inline(post.html)];
-  const groups = [];
-  for (let i = 0; i < photos.length; i += PHOTOS[service]) groups.push(photos.slice(i, i + PHOTOS[service]));
+  const clips = post.clips || [];
+  const left = clips.filter((c) => refusal(service, c));
+  const native = (type) => clips.filter((c) => c.type === type && !left.includes(c)).map((clip) => ({ photos: [], clip }));
+  const groups = native('video');
+  for (let i = 0; i < photos.length; i += PHOTOS[service]) groups.push({ photos: photos.slice(i, i + PHOTOS[service]) });
+  groups.push(...native('audio'));
+  const note = left.length ? refusal(service, left[0]) : undefined;
+  const own = siteUrl + post.path;
+  const ask = left[0]?.type === 'audio' ? 'Listen' : 'Watch';
+  const before = text;
+  // With nothing else to show, Bluesky gets a card. Otherwise the address closes the writing.
+  const card = left.length && service === 'bluesky' && !groups.length
+    ? { url: own, title: post.title || `${ask} on winnick.io`, description: cut(left[0].alt || '', 280), thumb: left[0].poster ? left[0].poster.replace(/\.jpg$/, '-s.jpg') : '/static/img/zak.jpg' } : undefined;
+  if (left.length && !card) {
+    const t = service === 'bluesky' ? cut(own.replace(/^https?:\/\//, ''), 60) : own;
+    text += `${text ? '\n\n' : ''}${ask}: ${t}`;
+    if (service === 'bluesky') links = [...links, { start: text.length - t.length, end: text.length, url: own }];
+  }
   const parts = split(text, service);
 
   if (Math.max(parts.length, groups.length) > THREAD) {
-    const url = siteUrl + post.path;
+    text = before;
+    const url = own;
     const label = service === 'bluesky' ? cut(url.replace(/^https?:\/\//, ''), 60) : url;
     let room = LIMITS[service] - count(service, label) - 2;
     let short = cut(text, room);
@@ -95,14 +123,14 @@ export function compose(post, service, siteUrl) {
     const full = short ? `${short}\n\n${label}` : label;
     const kept = links.filter((l) => l.end < short.length);
     if (service === 'bluesky') kept.push({ start: full.length - label.length, end: full.length, url });
-    return { whole: false, posts: [{ text: full, links: kept, photos: groups[0] || [] }] };
+    return { whole: false, note, posts: [{ text: full, links: kept, photos: [], ...groups[0] }] };
   }
   const out = parts.map(([a, b]) => {
     const t = text.slice(a, b).trimEnd();
     return { text: t, links: links.filter((l) => l.start < a + t.length && l.end > a).map((l) => ({ start: Math.max(l.start - a, 0), end: Math.min(l.end - a, t.length), url: l.url })) };
   });
   while (out.length < Math.max(groups.length, 1)) out.push({ text: '', links: [] });
-  return { whole: true, posts: out.map((o, i) => ({ ...o, photos: groups[i] || [] })) };
+  return { whole: true, note, posts: out.map((o, i) => ({ ...o, photos: [], ...groups[i], ...(card && !i ? { card } : {}) })) };
 }
 
 export function facets(text, links) {
@@ -128,35 +156,104 @@ export function recordKey(id, iso) {
   return s;
 }
 
-async function call(url, init, name) {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(25000) });
+async function call(url, init, name, ms = 25000) {
+  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw Object.assign(new Error(`${name}: ${data.message || data.error_description || data.error || res.status}`), { status: res.status, code: data.error });
   return data;
 }
 
 const media = async (env, src) => {
-  const o = await env.MEDIA.get(src.replace(/^\/uploads\//, ''));
+  const o = await env.MEDIA.get(src.replace(/^\/(uploads\/)?/, ''));
   if (!o) throw new Error('A photo is missing from storage.');
   return { bytes: await o.arrayBuffer(), type: o.httpMetadata?.contentType || 'image/jpeg' };
 };
 
 const bskyLogin = (a) => call(`${a.pds}/xrpc/com.atproto.server.createSession`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identifier: a.did || a.handle, password: a.password }) }, 'Bluesky');
 
+const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+/** Still being processed when this run has to end. The next one picks it up. */
+class Later extends Error { constructor() { super('Still being processed.'); this.later = true; } }
+
+/**
+ * Sends a video to Bluesky's video service in parts, then waits for it to be processed.
+ * The job is saved, so another run waits for the same one instead of sending it again.
+ */
+async function bskyVideo(env, acct, s, clip, { jobs, step, deadline, wait = 4000 }) {
+  const V = 'https://video.bsky.app/xrpc/app.bsky.video.';
+  let job = jobs.find((j) => j.src === clip.src)?.job;
+  if (!job) {
+    const key = clip.src.slice(9);
+    const { size } = (await env.MEDIA.head(key)) || {};
+    if (!size) throw new Error('A video is missing from storage.');
+    const pds = s.didDoc?.service?.find((x) => x.id.endsWith('#atproto_pds'))?.serviceEndpoint || acct.pds;
+    const q = new URLSearchParams({ aud: `did:web:${new URL(pds).hostname}`, lxm: 'com.atproto.repo.uploadBlob', exp: Math.floor(Date.now() / 1000) + 1800 });
+    const { token } = await call(`${acct.pds}/xrpc/com.atproto.server.getServiceAuth?${q}`, { headers: { authorization: `Bearer ${s.accessJwt}` } }, 'Bluesky');
+    const auth = { authorization: `Bearer ${token}` };
+    const asJson = { ...auth, 'content-type': 'application/json' };
+    const up = await call(`${V}startUpload`, { method: 'POST', headers: asJson, body: JSON.stringify({ sizeBytes: size, mimeType: 'video/mp4', name: key.split('/').pop() }) }, 'Bluesky');
+    for (let n = 1; n <= up.partCount; n++) {
+      const offset = (n - 1) * up.partSizeBytes;
+      const bytes = await (await env.MEDIA.get(key, { range: { offset, length: Math.min(up.partSizeBytes, size - offset) } })).arrayBuffer();
+      for (let t = 1; ; t++) {
+        try { await call(`${V}uploadPart?${new URLSearchParams({ jobId: up.jobId, partNumber: n })}`, { method: 'POST', headers: { ...auth, 'content-type': 'application/octet-stream' }, body: bytes }, 'Bluesky', 120000); break; } catch (e) { if (t === 3 || (e.status >= 400 && e.status < 500 && e.status !== 429)) throw e; await pause(wait * t); }
+      }
+      await step();
+    }
+    job = (await call(`${V}finishUpload`, { method: 'POST', headers: asJson, body: JSON.stringify({ jobId: up.jobId }) }, 'Bluesky', 120000)).completedJobId;
+    jobs.push({ src: clip.src, job });
+    await step(jobs);
+  }
+  for (;;) {
+    const { jobStatus: j } = await call(`${V}getJobStatus?${new URLSearchParams({ jobId: job })}`, {}, 'Bluesky');
+    if (j.blob) return j.blob;
+    if (j.state === 'JOB_STATE_FAILED') {
+      jobs.splice(jobs.findIndex((x) => x.job === job), 1);
+      await step(jobs);
+      throw new Error(`Bluesky: ${j.message || j.error || 'The video couldn’t be processed.'}`);
+    }
+    if (Date.now() > deadline) throw new Later();
+    await step();
+    await pause(wait);
+  }
+}
+
+/** Streams one big file to Mastodon as a form, without holding it in memory. */
+async function mastodonClip(env, acct, clip) {
+  const o = await env.MEDIA.get(clip.src.slice(9));
+  if (!o) throw new Error('A video or recording is missing from storage.');
+  const te = new TextEncoder();
+  const edge = `wio-${crypto.randomUUID()}`;
+  const head = te.encode(`--${edge}\r\ncontent-disposition: form-data; name="file"; filename="${clip.src.split('/').pop()}"\r\ncontent-type: ${o.httpMetadata?.contentType || 'video/mp4'}\r\n\r\n`);
+  const tail = te.encode(`\r\n${clip.alt ? `--${edge}\r\ncontent-disposition: form-data; name="description"\r\n\r\n${clip.alt}\r\n` : ''}--${edge}--\r\n`);
+  const { readable, writable } = globalThis.FixedLengthStream ? new FixedLengthStream(head.length + o.size + tail.length) : new TransformStream();
+  const sent = (async () => {
+    const say = async (b) => { const w = writable.getWriter(); await w.write(b); w.releaseLock(); };
+    await say(head);
+    await o.body.pipeTo(writable, { preventClose: true });
+    await say(tail);
+    await writable.close();
+  })();
+  sent.catch(() => {}); // The request reports the problem.
+  return call(`${acct.server}/api/v2/media`, { method: 'POST', headers: { authorization: `Bearer ${acct.token}`, 'content-type': `multipart/form-data; boundary=${edge}` }, body: readable, duplex: 'half' }, 'Mastodon', 300000);
+}
+
 /** The Bluesky record for one post of a thread. */
-export function bskyRecord(o, images, createdAt, reply) {
+export function bskyRecord(o, images, createdAt, reply, blob) {
   const record = { $type: 'app.bsky.feed.post', text: o.text, createdAt, langs: ['en'], facets: facets(o.text, o.links) };
   if (reply) record.reply = reply;
   const pics = images.map((image, i) => { const { alt, w, h } = o.photos[i]; return { image, alt: alt || '', ...(w && h ? { aspectRatio: { width: w, height: h } } : {}) }; });
   if (pics.length > 4) record.embed = { $type: 'app.bsky.embed.gallery', items: pics.map((p) => ({ $type: 'app.bsky.embed.gallery#image', aspectRatio: { width: 4, height: 3 }, ...p })) };
   else if (pics.length) record.embed = { $type: 'app.bsky.embed.images', images: pics };
+  if (o.clip) { const { w, h, alt } = o.clip; record.embed = { $type: 'app.bsky.embed.video', video: blob, ...(alt ? { alt } : {}), ...(w && h ? { aspectRatio: { width: w, height: h } } : {}) }; }
+  if (o.card) { const { url: uri, title, description } = o.card; record.embed = { $type: 'app.bsky.embed.external', external: { uri, title, description, ...(blob ? { thumb: blob } : {}) } }; }
   return record;
 }
 
 // Each returns the address of the first post. A retry picks up where the last try stopped:
 // Bluesky by asking for the record it would have made, Mastodon from the saved list of parts.
 export const send = {
-  async bluesky(env, acct, post, list, { again, step }) {
+  async bluesky(env, acct, post, list, { again, step, parts = [], deadline, wait }) {
     const s = await bskyLogin(acct);
     const auth = { authorization: `Bearer ${s.accessJwt}` };
     const api = `${acct.pds}/xrpc/com.atproto.repo.`;
@@ -173,7 +270,8 @@ export const send = {
       if (!made) {
         const images = [];
         for (const p of o.photos) images.push(await blob(p.small));
-        const record = bskyRecord(o, images, at, root && { root, parent });
+        const extra = o.clip ? await bskyVideo(env, acct, s, o.clip, { jobs: parts, step, deadline, wait }) : o.card ? await blob(o.card.thumb).catch(() => undefined) : undefined;
+        const record = bskyRecord(o, images, at, root && { root, parent }, extra);
         try {
           made = await call(api + 'createRecord', { method: 'POST', headers: { ...auth, 'content-type': 'application/json' }, body: JSON.stringify({ repo: s.did, collection: 'app.bsky.feed.post', rkey, record }) }, 'Bluesky');
         } catch (e) {
@@ -188,11 +286,11 @@ export const send = {
     }
     return first;
   },
-  async mastodon(env, acct, post, list, { parts, step }) {
+  async mastodon(env, acct, post, list, { parts, step, deadline, wait = 5000 }) {
     const auth = { authorization: `Bearer ${acct.token}` };
     const done = [...parts];
     for (const [i, o] of list.entries()) {
-      if (done[i]) continue;
+      if (done[i]?.id) continue;
       const ids = [];
       for (const p of o.photos) {
         const m = await media(env, p.src);
@@ -206,10 +304,24 @@ export const send = {
         }
         ids.push(r.id);
       }
+      if (o.clip) {
+        // The upload is saved, so another run waits for the same one instead of sending it again.
+        let media = done[i]?.media;
+        if (!media) { media = (await mastodonClip(env, acct, o.clip)).id; done[i] = { media }; await step(done); }
+        for (;;) {
+          const r = await fetch(`${acct.server}/api/v1/media/${media}`, { headers: auth, signal: AbortSignal.timeout(25000) });
+          if (r.status === 200) break;
+          if (r.status === 404 || r.status === 422) { done.length = i; await step(done); throw new Error('Mastodon: The file couldn’t be processed.'); }
+          if (Date.now() > deadline) throw new Later();
+          await step();
+          await pause(wait);
+        }
+        ids.push(media);
+      }
       // Replies are "unlisted", as Mastodon asks of threads: followers see them, public timelines get only the first.
       const body = { status: o.text, media_ids: ids, visibility: i ? 'unlisted' : 'public', language: 'en', ...(i ? { in_reply_to_id: done[i - 1].id } : {}) };
       const r = await call(`${acct.server}/api/v1/statuses`, { method: 'POST', headers: { ...auth, 'content-type': 'application/json', 'idempotency-key': `${post.id}:${i}` }, body: JSON.stringify(body) }, 'Mastodon');
-      done.push({ id: r.id, url: r.url });
+      done[i] = { id: r.id, url: r.url };
       await step(done);
     }
     return done[0].url;
@@ -225,14 +337,33 @@ async function claim(db, id, service) {
   const stale = new Date(Date.now() - 5 * 60000).toISOString();
   const now = new Date().toISOString();
   const r = await db.prepare(
-    "INSERT INTO crossposts (post_id, service, status, attempts, updated_at) VALUES (?1,?2,'sending',1,?3) ON CONFLICT (post_id, service) DO UPDATE SET status='sending', attempts=attempts+1, updated_at=?3 WHERE status IN ('failed','held') OR (status='sending' AND updated_at < ?4) RETURNING attempts, parts",
+    "INSERT INTO crossposts (post_id, service, status, attempts, updated_at) VALUES (?1,?2,'sending',1,?3) ON CONFLICT (post_id, service) DO UPDATE SET status='sending', attempts=attempts+1, updated_at=?3 WHERE status IN ('failed','held','waiting') OR (status='sending' AND updated_at < ?4) RETURNING attempts, parts",
   ).bind(id, service, now, stale).first();
   return r;
 }
 
-export async function crosspost(env, post, services = post.crosspost) {
+const MINUTE = 60000;
+/** Video and recordings take longer than a page request may run, so those wait for the timer, which has 15 minutes. */
+const hold = (db, id, service) => db.prepare(
+  "INSERT INTO crossposts (post_id, service, status, attempts, updated_at) VALUES (?1,?2,'waiting',0,?3) ON CONFLICT (post_id, service) DO UPDATE SET status='waiting', error=NULL, updated_at=?3 WHERE status IN ('failed','held')",
+).bind(id, service, new Date().toISOString()).run();
+
+/** Runs each minute: sends what's waiting, and picks up anything that was cut off. */
+export async function sendWaiting(env) {
+  if (env.LIVE !== '1') return;
+  const stale = new Date(Date.now() - 5 * MINUTE).toISOString();
+  const { results } = await env.DB.prepare("SELECT post_id, service FROM crossposts WHERE status = 'waiting' OR (status = 'sending' AND updated_at < ? AND attempts < 8) ORDER BY updated_at LIMIT 4").bind(stale).all();
+  await Promise.all(results.map(async ({ post_id: id, service }) => {
+    const p = row(await env.DB.prepare("SELECT * FROM posts WHERE id = ? AND status = 'published'").bind(id).first());
+    if (p) await crosspost(env, p, [service], true);
+  }));
+}
+
+export async function crosspost(env, post, services = post.crosspost, patient = false) {
   await Promise.all(services.map(async (service) => {
     if (env.LIVE !== '1') return note(env.DB, post.id, service, 'held', null, 'Test site: nothing is sent.', 0);
+    const list = compose(post, service, env.SITE_URL).posts;
+    if (!patient && list.some((o) => o.clip)) return hold(env.DB, post.id, service);
     const job = await claim(env.DB, post.id, service);
     if (!job) return;
     const { attempts } = job;
@@ -241,9 +372,10 @@ export async function crosspost(env, post, services = post.crosspost) {
     try {
       const acct = await account(env, service);
       if (!acct) throw new Error('Not connected. Connect it in Settings, then retry.');
-      const url = await send[service](env, acct, post, compose(post, service, env.SITE_URL).posts, { again: attempts > 1, parts: JSON.parse(job.parts || '[]'), step });
+      const url = await send[service](env, acct, post, list, { again: attempts > 1, parts: JSON.parse(job.parts || '[]'), step, deadline: Date.now() + 11 * MINUTE });
       await note(env.DB, post.id, service, 'sent', url, null, attempts);
     } catch (e) {
+      if (e.later && attempts < 8) { await note(env.DB, post.id, service, 'waiting', null, null, attempts); return; }
       console.error('crosspost', service, post.id, e.message);
       await note(env.DB, post.id, service, 'failed', null, e.message.slice(0, 300), attempts);
     }

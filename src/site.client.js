@@ -1,4 +1,56 @@
-// Videos play in place, photos open full screen, and older entries load without leaving the page.
+// Videos and audio play in place, photos open full screen, and older entries load without leaving the page.
+const ICON = { play: '<path d="M1 1 21 13 1 25Z"/>', pause: '<path d="M2 1h6v24H2zM14 1h6v24h-6z"/>' };
+const icon = (k) => `<svg width="22" height="26" viewBox="0 0 22 26" aria-hidden="true">${ICON[k]}</svg>`;
+const clock = (s) => { const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = String(Math.floor(s % 60)).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`; };
+const alone = (m) => { for (const o of document.querySelectorAll('video,audio')) if (o !== m) o.pause(); };
+
+function dress(root) {
+  for (const d of root.querySelectorAll('[data-clip]:not([data-on])')) {
+    d.dataset.on = 1;
+    const v = d.querySelector('video');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.setAttribute('aria-label', `Play ${v.getAttribute('aria-label')}`);
+    b.innerHTML = `<span class="play">${icon('play')}</span>`;
+    v.controls = false;
+    const start = () => { b.remove(); v.controls = true; };
+    b.onclick = () => { start(); v.play().catch(() => {}); v.focus(); };
+    v.addEventListener('play', () => { start(); alone(v); });
+    d.append(b);
+  }
+  for (const d of root.querySelectorAll('[data-sound]:not([data-on])')) {
+    d.dataset.on = 1;
+    const a = d.querySelector('audio');
+    const name = a.getAttribute('aria-label');
+    const bar = document.createElement('div');
+    bar.className = 'bar';
+    bar.innerHTML = `<button type="button">${icon('play')}</button><input type="range" min="0" step="1" value="0"><span></span>`;
+    const [b, r, t] = bar.children;
+    let held = false;
+    const long = () => (Number.isFinite(a.duration) && a.duration) || +d.dataset.seconds || 0;
+    const draw = () => {
+      r.max = Math.max(1, Math.round(long()));
+      if (!held) r.value = a.currentTime;
+      r.style.setProperty('--at', `${(r.value / r.max) * 100}%`);
+      r.setAttribute('aria-valuetext', `${clock(+r.value)} of ${clock(long())}`);
+      t.textContent = clock(a.currentTime || held ? +r.value : long());
+    };
+    r.setAttribute('aria-label', 'Position');
+    const state = () => { b.innerHTML = icon(a.paused ? 'play' : 'pause'); b.setAttribute('aria-label', `${a.paused ? 'Play' : 'Pause'} ${name}`); };
+    b.onclick = () => (a.paused ? a.play().catch(() => {}) : a.pause());
+    r.oninput = () => { held = true; draw(); };
+    r.onchange = () => { a.currentTime = +r.value; held = false; draw(); };
+    a.onplay = () => { alone(a); state(); };
+    a.onpause = a.onended = state;
+    a.ontimeupdate = a.onloadedmetadata = draw;
+    a.hidden = true;
+    a.controls = false;
+    d.prepend(bar);
+    state(); draw();
+  }
+}
+dress(document);
+
 document.addEventListener('click', (e) => {
   if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
   const v = e.target.closest('[data-video]');
@@ -66,6 +118,7 @@ async function older(link) {
     const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
     const items = [...doc.querySelectorAll('#feed > *')];
     document.querySelector('#feed').append(...items);
+    dress(document);
     items[0]?.querySelector('a')?.focus({ preventScroll: true });
     const more = doc.querySelector('#older');
     if (more) { link.href = more.getAttribute('href'); link.textContent = 'Show Older'; delete link.dataset.busy; } else link.closest('.older').remove();

@@ -1,7 +1,7 @@
 import { json, HttpError, newTabs } from './util.js';
 import { cookie, setCookie, sign, open, sameCode, passkeyRoute, signedIn } from './auth.js';
-import { feed, posts, postByPath, crosspostsFor } from './db.js';
-import { mastodonFinish } from './crosspost.js';
+import { feed, posts, postByPath, crosspostsFor, CLIP } from './db.js';
+import { mastodonFinish, sendWaiting } from './crosspost.js';
 import { syncAll, retryCrossposts } from './sync.js';
 import { api } from './api.js';
 import * as r from './render.js';
@@ -12,7 +12,7 @@ const SECURITY = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'strict-origin-when-cross-origin',
   'strict-transport-security': 'max-age=31536000',
-  'content-security-policy': "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
+  'content-security-policy': "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
 };
 // Public pages may also load Tinylytics. /write stays closed to it, since that's where posts and accounts are managed.
 const COUNTED = SECURITY['content-security-policy'] + "; script-src 'self' https://tinylytics.app; connect-src 'self' https://tinylytics.app";
@@ -24,12 +24,23 @@ const go = (to, status = 301) => new Response(null, { status, headers: { locatio
 
 async function file(req, env, key) {
   if (key.includes('..')) return null;
-  const o = await env.MEDIA.get(key, { onlyIf: req.headers });
+  // Players ask for a stretch at a time. Safari won't play anything without it.
+  const ranged = CLIP.test('/uploads/' + key);
+  const part = ranged && /^bytes=(\d+-\d*|-\d+)$/.test(req.headers.get('range') || '');
+  const o = await env.MEDIA.get(key, { onlyIf: req.headers, ...(part ? { range: req.headers } : {}) }).catch((e) => { if (part) throw new HttpError(416, 'That part of the file doesn’t exist.'); throw e; });
   if (!o) return null;
   const h = new Headers({ etag: o.httpEtag, 'cache-control': key.startsWith('static/img/') ? 'public, max-age=86400' : 'public, max-age=31536000, immutable' });
   o.writeHttpMetadata(h);
   if (key.endsWith('.woff2')) h.set('content-type', 'font/woff2');
   h.set('cache-control', key.startsWith('static/img/') ? 'public, max-age=86400' : 'public, max-age=31536000, immutable');
+  if (ranged) h.set('accept-ranges', 'bytes');
+  if (part && 'body' in o && o.body) {
+    const offset = o.range.offset ?? (o.range.suffix ? Math.max(0, o.size - o.range.suffix) : 0);
+    const length = Math.min(o.range.length ?? o.size, o.size - offset);
+    h.set('content-range', `bytes ${offset}-${offset + length - 1}/${o.size}`);
+    h.set('content-length', length);
+    return new Response(o.body, { status: 206, headers: h });
+  }
   return 'body' in o && o.body ? new Response(o.body, { headers: h }) : new Response(null, { status: 304, headers: h });
 }
 
@@ -130,6 +141,9 @@ export default {
     return new Response(res.body, { status: res.status, headers: h });
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.allSettled([retryCrossposts(env), syncAll(env)]));
+    // Every minute for video and recordings, every 15 for the rest.
+    const jobs = [sendWaiting(env)];
+    if (new Date(event.scheduledTime).getUTCMinutes() % 15 === 0) jobs.push(retryCrossposts(env), syncAll(env));
+    ctx.waitUntil(Promise.allSettled(jobs).then((r) => r.forEach((x) => x.reason && console.error('timer', x.reason.message))));
   },
 };

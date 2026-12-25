@@ -17,7 +17,7 @@
   "d1_databases": [{ "binding": "DB", "database_name": "winnick-io", "database_id": "e2ef9eb9-5af5-4b04-8386-374260627836" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "winnick-io-media" }],
   "images": { "binding": "IMAGES" },
-  "triggers": { "crons": ["*/15 * * * *"] },
+  "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
   // Secrets: SECRET (signs sessions, encrypts account tokens), SETUP_CODE (first passkey, test-site access)
 }

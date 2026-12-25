@@ -2,6 +2,7 @@ import { json, HttpError, random, ymd } from './util.js';
 import { requireOwner, createToken, sign, setCookie } from './auth.js';
 import { createPost, updatePost, deletePost, postById, posts, crosspostsFor, dropSetting, getSetting, setSetting } from './db.js';
 import { crosspost, accounts, connectBluesky, mastodonStart, compose, count, LIMITS } from './crosspost.js';
+import { clips } from './clips.js';
 import { marked } from 'marked';
 
 const TYPES = [[[0xff, 0xd8, 0xff], 'image/jpeg', 'jpg'], [[0x89, 0x50, 0x4e, 0x47], 'image/png', 'png'], [[0x47, 0x49, 0x46, 0x38], 'image/gif', 'gif'], [[0x52, 0x49, 0x46, 0x46], 'image/webp', 'webp']];
@@ -79,7 +80,13 @@ export async function api(req, env, ctx, path) {
       if (goesLive && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post));
     }
-    if (id && !sub && m === 'DELETE') { await deletePost(env.DB, id); return json({ ok: true }); }
+    if (id && !sub && m === 'DELETE') {
+      const p = await postById(env.DB, id);
+      await deletePost(env.DB, id);
+      // Video and audio go with the post, so they stop playing everywhere.
+      if (p?.clips.length) ctx.waitUntil(env.MEDIA.delete(p.clips.map((c) => c.src.slice(9))));
+      return json({ ok: true });
+    }
     if (id && sub === 'crosspost' && m === 'POST') {
       const p = await postById(env.DB, id);
       if (!p || p.status !== 'published') throw new HttpError(404, 'No such post.');
@@ -91,10 +98,11 @@ export async function api(req, env, ctx, path) {
   }
   if (area === 'preview' && m === 'POST') {
     const b = await input(req);
-    const p = { title: String(b.title || '').trim(), html: marked.parse(String(b.body || ''), { gfm: true, breaks: true, async: false }).trim(), photos: Array.isArray(b.photos) ? b.photos : [], path: `/${ymd(new Date().toISOString()).replace(/-/g, '/')}/your-post.html` };
-    return json(Object.fromEntries(Object.keys(LIMITS).map((s) => { const c = compose(p, s, env.SITE_URL); return [s, { posts: c.posts.map((o) => ({ text: o.text, count: count(s, o.text), photos: o.photos.length })), whole: c.whole, limit: LIMITS[s] }]; })));
+    const p = { title: String(b.title || '').trim(), html: marked.parse(String(b.body || ''), { gfm: true, breaks: true, async: false }).trim(), photos: Array.isArray(b.photos) ? b.photos : [], clips: (Array.isArray(b.clips) ? b.clips : []).map((c, i) => ({ type: c.type === 'audio' ? 'audio' : 'video', seconds: +c.seconds || 0, bytes: +c.bytes || 0, alt: '', src: '', i })), path: `/${ymd(new Date().toISOString()).replace(/-/g, '/')}/your-post.html` };
+    return json(Object.fromEntries(Object.keys(LIMITS).map((s) => { const c = compose(p, s, env.SITE_URL); return [s, { posts: c.posts.map((o) => ({ text: o.text, count: count(s, o.text), photos: o.photos.length, ...(o.clip ? { clip: o.clip.i } : {}), ...(o.card ? { card: true } : {}) })), whole: c.whole, limit: LIMITS[s], ...(c.note ? { note: c.note } : {}) }]; })));
   }
-  if (area === 'media' && m === 'POST') return upload(req, env);
+  if (area === 'media' && id === 'clips') return clips(req, env, sub, input);
+  if (area === 'media' && !id && m === 'POST') return upload(req, env);
   if (area === 'accounts' && !id && m === 'GET') return json({ ...(await accounts(env)), instagram: { crosspost: (await getSetting(env.DB, 'instagram:crosspost')) === '1' }, live: env.LIVE === '1' });
 
   // Account and token changes are only for the signed-in browser, so a lost app token can't widen its own reach.

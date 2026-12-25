@@ -25,8 +25,8 @@ export async function write(req, env) {
 <form id="form">
 <label class="sr" for="title">Title (Optional)</label><input id="title" maxlength="300" placeholder="Title (Optional)" autocomplete="off">
 <label class="sr" for="body">Post</label><textarea id="body" rows="6" placeholder="What’s going on?"></textarea>
-<div id="photos" class="photos"></div>
-<div class="row"><label class="btn file">Add Photos<input id="files" type="file" accept="image/*" multiple></label><span class="hint">Or drop or paste them here. Markdown works.</span></div>
+<div id="photos" class="photos"></div><div id="clips" class="photos"></div>
+<div class="row"><label class="btn file">Add Photos, Video or Audio<input id="files" type="file" accept="image/*,video/mp4,video/quicktime,audio/mpeg,audio/mp4,audio/x-m4a,.mp4,.mov,.m4a,.mp3" multiple></label><span class="hint">Or drop or paste them here. Markdown works.</span></div>
 <div id="album" class="field" hidden><label for="label">Photos Page Title (Optional)</label><input id="label" maxlength="80" placeholder="Bodega Bay"><p class="hint">Without a title, these photos stay in the blog only.</p></div>
 <fieldset><legend>Also Post To</legend><label class="check"><input type="checkbox" id="bluesky"><span>Bluesky</span><small id="c-bluesky"></small></label><label class="check"><input type="checkbox" id="mastodon"><span>Mastodon</span><small id="c-mastodon"></small></label><p class="hint" id="held" hidden>This is the test site. Nothing gets sent to other networks.</p></fieldset>
 <details id="looks" hidden><summary>How It’ll Look</summary><div id="look"></div></details>
