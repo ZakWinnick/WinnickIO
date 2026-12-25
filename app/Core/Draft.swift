@@ -63,7 +63,8 @@ struct Draft: Codable, Hashable, Identifiable, Sendable {
 
 /// Drafts on disk: one folder each, with its photos. The share sheet and the app use the same place.
 struct DraftFiles: Sendable {
-    static let group = "group.io.winnick.app"
+    // Spelled the way it is registered with Apple. Changing it would strand what is saved on each device.
+    static let group = "group.roup.io.winnick.app"
     var root: URL
 
     init(root: URL? = nil) {
