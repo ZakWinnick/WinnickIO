@@ -7,7 +7,7 @@ export { css, js };
 let version;
 const v = () => (version ??= [...css + js].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36));
 
-const NAV = [['/', 'Blog'], ['/photos', 'Photos'], ['/projects', 'Projects'], ['/about', 'About']];
+const NAV = [['/', 'Blog'], ['/photos', 'Photos'], ['/projects', 'Projects'], ['/about', 'About'], ['/feed.xml', 'RSS']];
 export const FILTERS = [['', 'Everything'], ['posts', 'Posts'], ['photos', 'Photos'], ['videos', 'Videos'], ['podcast', 'Podcast']];
 const KIND = { post: 'Post', note: 'Note', photo: 'Photo', video: 'Video', podcast: 'Podcast' };
 
