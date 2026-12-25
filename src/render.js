@@ -40,6 +40,7 @@ ${LINKS.map(([, , u]) => `<link rel="me" href="${u}">`).join('\n')}
 <link rel="preload" href="/static/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/site.css?v=${v()}">
 <script src="/site.js?v=${v()}" defer></script>
+${env.LIVE === '1' ? '<script defer src="https://tinylytics.app/js/script.js" data-site="2qbxxYNdr25dd_d4xNAC"></script>' : ''}
 </head>
 <body>
 <a class="skip" href="#main">Skip to Content</a>

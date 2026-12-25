@@ -14,6 +14,8 @@ const SECURITY = {
   'strict-transport-security': 'max-age=31536000',
   'content-security-policy': "default-src 'self'; img-src 'self' data: blob: https://i.ytimg.com; style-src 'self' 'unsafe-inline'; frame-src https://www.youtube-nocookie.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'",
 };
+// Public pages may also load Tinylytics. /write stays closed to it, since that's where posts and accounts are managed.
+const COUNTED = SECURITY['content-security-policy'] + "; script-src 'self' https://tinylytics.app; connect-src 'self' https://tinylytics.app";
 const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="#141312" d="M0 0h64v64H0z"/><path fill="none" stroke="#F0763F" stroke-width="8" stroke-linejoin="bevel" d="M9 18l11 30 12-26 12 26 11-30"/></svg>';
 
 const text = (body, type, cache, extra) => new Response(body, { headers: { 'content-type': type + '; charset=utf-8', 'cache-control': cache, ...extra } });
@@ -123,6 +125,7 @@ export default {
     }
     const h = new Headers(res.headers);
     for (const [k, v] of Object.entries(SECURITY)) h.set(k, v);
+    if (/^text\/html/.test(h.get('content-type') || '') && !/^\/write(\/|$)/.test(new URL(req.url).pathname)) h.set('content-security-policy', COUNTED);
     if (env.LIVE !== '1' && /html|xml|json/.test(h.get('content-type') || '')) h.set('cache-control', 'no-store');
     return new Response(res.body, { status: res.status, headers: h });
   },
