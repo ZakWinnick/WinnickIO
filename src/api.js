@@ -1,6 +1,6 @@
 import { json, HttpError, random, ymd } from './util.js';
 import { requireOwner, createToken, sign, setCookie } from './auth.js';
-import { createPost, updatePost, deletePost, postById, posts, crosspostsFor, dropSetting } from './db.js';
+import { createPost, updatePost, deletePost, postById, posts, crosspostsFor, dropSetting, getSetting, setSetting } from './db.js';
 import { crosspost, accounts, connectBluesky, mastodonStart, compose, count, LIMITS } from './crosspost.js';
 import { marked } from 'marked';
 
@@ -95,7 +95,7 @@ export async function api(req, env, ctx, path) {
     return json(Object.fromEntries(Object.keys(LIMITS).map((s) => { const c = compose(p, s, env.SITE_URL); return [s, { text: c.text, card: c.card, photos: c.photos.length, count: count(s, c.text), limit: LIMITS[s] }]; })));
   }
   if (area === 'media' && m === 'POST') return upload(req, env);
-  if (area === 'accounts' && !id && m === 'GET') return json({ ...(await accounts(env)), live: env.LIVE === '1' });
+  if (area === 'accounts' && !id && m === 'GET') return json({ ...(await accounts(env)), instagram: { crosspost: (await getSetting(env.DB, 'instagram:crosspost')) === '1' }, live: env.LIVE === '1' });
 
   // Account and token changes are only for the signed-in browser, so a lost app token can't widen its own reach.
   if (via !== 'browser') throw new HttpError(403, 'Do this from the website.');
@@ -105,6 +105,7 @@ export async function api(req, env, ctx, path) {
     const state = random(18);
     return json({ url: authorize(state) }, 200, { 'set-cookie': setCookie('mastodon', await sign(env, 'mastodon', { state, pending }, 900), 900) });
   }
+  if (area === 'accounts' && id === 'instagram' && m === 'PUT') { await setSetting(env.DB, 'instagram:crosspost', (await input(req)).crosspost === true ? '1' : '0'); return json({ ok: true }); }
   if (area === 'accounts' && LIMITS[id] && m === 'DELETE') { await dropSetting(env.DB, 'account:' + id); return json(await accounts(env)); }
   if (area === 'tokens') {
     if (m === 'GET') return json({ tokens: (await env.DB.prepare('SELECT id, name, created_at, last_used_at FROM tokens ORDER BY created_at DESC').all()).results });

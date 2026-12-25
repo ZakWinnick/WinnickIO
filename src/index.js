@@ -2,7 +2,7 @@ import { json, HttpError } from './util.js';
 import { cookie, setCookie, sign, open, sameCode, passkeyRoute, signedIn } from './auth.js';
 import { feed, posts, postByPath, crosspostsFor } from './db.js';
 import { mastodonFinish } from './crosspost.js';
-import { syncMedia, retryCrossposts } from './sync.js';
+import { syncAll, retryCrossposts } from './sync.js';
 import { api } from './api.js';
 import * as r from './render.js';
 import { write, assets } from './write.js';
@@ -38,7 +38,7 @@ async function route(req, env, ctx) {
 
   // zakwinnick.com, www and any other host on this Worker lead here, path and all.
   const main = new URL(env.SITE_URL).host;
-  if (env.LIVE === '1' && url.host !== main && !url.host.startsWith('localhost')) return go(env.SITE_URL + url.pathname + url.search);
+  if (env.LIVE === '1' && (url.host !== main || url.protocol === 'http:') && url.hostname !== 'localhost') return go(env.SITE_URL + url.pathname + url.search);
 
   if (path.startsWith('/api/')) return api(req, env, ctx, path.slice(5).replace(/\/$/, ''));
   if (path.startsWith('/passkey/')) return passkeyRoute(req, env, path.slice(9));
@@ -127,6 +127,6 @@ export default {
     return new Response(res.body, { status: res.status, headers: h });
   },
   async scheduled(event, env, ctx) {
-    ctx.waitUntil(Promise.all([retryCrossposts(env), new Date(event.scheduledTime).getUTCMinutes() < 15 ? syncMedia(env) : null]));
+    ctx.waitUntil(Promise.allSettled([retryCrossposts(env), syncAll(env)]));
   },
 };

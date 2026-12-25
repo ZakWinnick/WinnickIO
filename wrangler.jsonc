@@ -6,10 +6,17 @@
   "compatibility_flags": ["nodejs_compat"],
   "rules": [{ "type": "Text", "globs": ["**/*.css", "**/*.client.js"], "fallthrough": false }],
   // SITE_URL is the public address used in feeds, cards and cross-posts.
-  // LIVE "0" = test site: needs the preview code, never cross-posts.
-  "vars": { "SITE_URL": "https://winnick.io", "LIVE": "0" },
+  // LIVE "0" = test site: needs the preview code, never cross-posts. Set it to "0" in .dev.vars for local work.
+  "vars": { "SITE_URL": "https://winnick.io", "LIVE": "1" },
+  "routes": [
+    { "pattern": "winnick.io/*", "zone_name": "winnick.io" },
+    { "pattern": "www.winnick.io/*", "zone_name": "winnick.io" },
+    { "pattern": "zakwinnick.com/*", "zone_name": "zakwinnick.com" },
+    { "pattern": "www.zakwinnick.com/*", "zone_name": "zakwinnick.com" }
+  ],
   "d1_databases": [{ "binding": "DB", "database_name": "winnick-io", "database_id": "e2ef9eb9-5af5-4b04-8386-374260627836" }],
   "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "winnick-io-media" }],
+  "images": { "binding": "IMAGES" },
   "triggers": { "crons": ["*/15 * * * *"] },
   "observability": { "enabled": true }
   // Secrets: SECRET (signs sessions, encrypts account tokens), SETUP_CODE (first passkey, test-site access)

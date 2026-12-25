@@ -10,6 +10,7 @@ async function api(path, opt = {}) {
 }
 const say = (t) => { const m = $('#message'); m.textContent = t || ''; m.hidden = !t; if (t) m.scrollIntoView({ block: 'nearest' }); };
 const NAMES = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+const ALL = { ...NAMES, instagram: 'Instagram' };
 
 // Tabs
 const TABS = ['write', 'posts', 'settings'];
@@ -133,7 +134,7 @@ let offset = 0;
 const STATUS = { sent: 'Posted', failed: 'Failed', held: 'Held (Test Site)', sending: 'Sending' };
 function item(p) {
   const plain = p.body.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  const status = p.crossposts.map((c) => el('span', {}, `${NAMES[c.service]}: `, c.url ? el('a', { href: c.url, textContent: STATUS[c.status] }) : STATUS[c.status], c.status === 'failed' ? ` (${c.error}) ` : ' '));
+  const status = p.crossposts.map((c) => el('span', {}, `${ALL[c.service]}: `, c.url ? el('a', { href: c.url, textContent: STATUS[c.status] }) : STATUS[c.status], c.status === 'failed' ? ` (${c.error}) ` : ' '));
   const retry = p.crossposts.filter((c) => c.status === 'failed').map((c) => c.service);
   const n = el('div', { className: 'item' },
     el('h3', { textContent: p.title || plain.slice(0, 90) || p.label || 'Photo' }),
@@ -154,7 +155,8 @@ async function loadPosts(fresh) {
 $('#more').onclick = () => loadPosts(false);
 
 // Settings
-async function getAccounts() { connected = await api('accounts'); $('#held').hidden = connected.live; }
+async function getAccounts() { connected = await api('accounts'); $('#held').hidden = connected.live; $('#igx').checked = !!connected.instagram?.crosspost; }
+$('#igx').onchange = async (e) => { try { await api('accounts/instagram', { method: 'PUT', json: { crosspost: e.target.checked } }); } catch (x) { e.target.checked = !e.target.checked; say(x.message); } };
 function drawAccounts() {
   const off = (s) => el('div', {}, el('p', { textContent: `Connected as @${connected[s].handle}.` }), el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Disconnect', onclick: async () => { if (!confirm(`Stop posting to ${NAMES[s]}?`)) return; await api('accounts/' + s, { method: 'DELETE' }).catch((e) => say(e.message)); await getAccounts(); drawAccounts(); load(null); } })));
   const h = el('input', { placeholder: 'winnick.io', value: 'winnick.io', autocomplete: 'username', ariaLabel: 'Bluesky handle' });

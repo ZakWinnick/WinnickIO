@@ -32,6 +32,7 @@ export async function write(req, env) {
 <section id="p-settings" role="tabpanel" aria-labelledby="t-settings" hidden>
 <h2>Bluesky</h2><div id="s-bluesky"></div>
 <h2>Mastodon</h2><div id="s-mastodon"></div>
+<h2>Instagram</h2><p class="hint">New photos from @currentheading show up here within about an hour. Reels don’t.</p><label class="check"><input type="checkbox" id="igx"><span>Send Them to Bluesky and Mastodon Too</span></label>
 <h2>App Tokens</h2><p class="hint">For the iPhone, iPad and Mac app. Each device gets its own.</p><div id="s-tokens"></div>
 <h2>This Browser</h2><div class="row"><button class="btn" id="addkey">Add Another Passkey</button><button class="btn" id="signout">Sign Out</button></div>
 </section></main>`, 'app');

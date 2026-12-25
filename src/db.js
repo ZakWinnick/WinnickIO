@@ -113,6 +113,8 @@ export async function updatePost(db, id, input) {
 }
 
 export async function deletePost(db, id) {
+  // Remember deleted Instagram imports, so the next check doesn't bring them back.
+  if (id.startsWith('ig-')) await setSetting(db, 'skip:' + id, '1');
   await db.batch([db.prepare('DELETE FROM crossposts WHERE post_id = ?').bind(id), db.prepare('DELETE FROM posts WHERE id = ?').bind(id)]);
 }
 

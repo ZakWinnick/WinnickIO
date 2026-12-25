@@ -5,7 +5,7 @@ import { rmSync } from 'node:fs';
 
 const out = new URL('./.build.mjs', import.meta.url).pathname;
 await build({ stdin: { contents: "export * from './src/crosspost.js'; export * from './src/util.js'; export * from './src/sync.js'; export { stripJpeg } from './src/api.js';", resolveDir: new URL('..', import.meta.url).pathname }, bundle: true, format: 'esm', platform: 'node', outfile: out });
-const { compose, facets, count, recordKey, htmlToText, parseYouTube, stripJpeg, slugify } = await import(out);
+const { compose, facets, count, recordKey, htmlToText, parseYouTube, stripJpeg, slugify, captionToMarkdown, syncInstagram } = await import(out);
 rmSync(out);
 const S = 'https://winnick.io';
 const post = (o) => ({ title: '', html: '', photos: [], path: '/2026/12/25/hello.html', ...o });
@@ -63,3 +63,7 @@ test('EXIF is removed and the image data kept', () => {
   assert.deepEqual([...stripJpeg(b)], [0xff, 0xd8, 0xff, 0xe2, 0, 3, 7, 0xff, 0xda, 1, 2, 3]);
 });
 test('slugs', () => assert.equal(slugify('Rico’s “Bark” Mitzvah, Café!'), 'ricos-bark-mitzvah-cafe'));
+test('captions stay literal and names become links', () => {
+  assert.equal(captionToMarkdown('Thanks @nexautous! 5*5 _ok_\n# not a heading zak@winnick.io'), 'Thanks [@nexautous](https://www.instagram.com/nexautous/)! 5\\*5 \\_ok\\_\n\\# not a heading zak@winnick.io');
+  assert.equal(captionToMarkdown('@a_b.c.'), '[@a\\_b.c](https://www.instagram.com/a_b.c/).');
+});

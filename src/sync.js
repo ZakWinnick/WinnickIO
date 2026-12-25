@@ -1,9 +1,11 @@
 import { decode, htmlToText } from './util.js';
-import { posts, crosspostsFor } from './db.js';
-import { crosspost } from './crosspost.js';
+import { posts, crosspostsFor, createPost, postById, getSetting, setSetting } from './db.js';
+import { crosspost, accounts } from './crosspost.js';
 
 const YOUTUBE = 'https://www.youtube.com/feeds/videos.xml?channel_id=UCa70U73N_p-9KoR12tr1vQg';
 const PODCAST = 'https://feeds.transistor.fm/currentheading';
+// The same Behold feed currentheading.com shows.
+const INSTAGRAM = 'https://feeds.behold.so/PWZ69quGyVD6cUiNdLWF';
 const pick = (s, re) => decode((s.match(re)?.[1] || '').replace(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/, '$1')).trim();
 const firstPara = (s) => s.split(/\n\s*\n/)[0].replace(/\s+/g, ' ').trim().slice(0, 400);
 
@@ -32,6 +34,72 @@ export function parsePodcast(xml) {
       summary: firstPara(htmlToText(desc).text), duration: d || null, published_at: new Date(pick(e, /<pubDate>(.*?)</)).toISOString(), hidden: 0,
     };
   }).filter((p) => p.url);
+}
+
+/** Instagram captions are plain text: keep them literal, and link @names to their profiles. */
+export const captionToMarkdown = (s) => (s || '').trim().split(/(@[A-Za-z0-9_](?:[A-Za-z0-9_.]*[A-Za-z0-9_])?)/).map((t, i, all) => {
+  const plain = (x) => x.replace(/([\\`*_[\]<>~])/g, '\\$1').replace(/^(\s*)(#+\s|[-+]\s|\d+[.)]\s)/gm, '$1\\$2');
+  return i % 2 && !/[\w.]$/.test(all[i - 1]) ? `[${plain(t)}](https://www.instagram.com/${t.slice(1)}/)` : plain(t);
+}).join('');
+
+async function savePhoto(env, m, year) {
+  let res;
+  for (const u of [m.mediaUrl, m.sizes?.full?.mediaUrl]) {
+    if (!u) continue;
+    res = await fetch(u, { signal: AbortSignal.timeout(25000) });
+    if (res.ok && (res.headers.get('content-type') || '').startsWith('image/')) break;
+    res = null;
+  }
+  if (!res) throw new Error('Instagram photo unavailable');
+  const bytes = await res.arrayBuffer();
+  const stream = () => new Blob([bytes]).stream();
+  const name = `${year}/ig-${m.id}`;
+  const put = async (size, quality, suffix) => {
+    const out = await env.IMAGES.input(stream()).transform({ ...size, fit: 'scale-down' }).output({ format: 'image/jpeg', quality });
+    const jpg = await out.response().arrayBuffer();
+    await env.MEDIA.put(`${name}${suffix}.jpg`, jpg, { httpMetadata: { contentType: 'image/jpeg', cacheControl: 'public, max-age=31536000, immutable' } });
+    return jpg;
+  };
+  const full = await put({ width: 2000, height: 2000 }, 84, '');
+  await put({ width: 1000, height: 1400 }, 80, '-s');
+  const { width, height } = await env.IMAGES.info(new Blob([full]).stream());
+  return { src: `/uploads/${name}.jpg`, small: `/uploads/${name}-s.jpg`, w: width, h: height, alt: '' };
+}
+
+/** New Instagram photos become posts here, with their own copies of the images. Reels are left out. */
+export async function syncInstagram(env) {
+  const res = await fetch(INSTAGRAM, { signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error(`Behold ${res.status}`);
+  const { posts: list = [] } = await res.json();
+  let added = 0;
+  for (const p of list.slice(0, 20).reverse()) {
+    const id = 'ig-' + p.id;
+    const shots = (p.children?.length ? p.children : [p]).filter((m) => m.mediaType === 'IMAGE');
+    if (!/^ig-\d{5,40}$/.test(id) || !shots.length || p.mediaType === 'VIDEO') continue;
+    if ((await postById(env.DB, id)) || (await getSetting(env.DB, 'skip:' + id))) continue;
+    const when = new Date(p.timestamp.replace(/([+-]\d\d)(\d\d)$/, '$1:$2')).toISOString();
+    const photos = [];
+    for (const m of shots) photos.push(await savePhoto(env, m, when.slice(0, 4)));
+    const fresh = Date.now() - Date.parse(when) < 2 * 86400000;
+    let send = [];
+    if (fresh && (await getSetting(env.DB, 'instagram:crosspost')) === '1') { const a = await accounts(env); send = Object.keys(a).filter((s) => a[s].connected); }
+    const { post, created } = await createPost(env.DB, { id, body: captionToMarkdown(p.caption), photos, tags: ['Instagram'], published_at: when, crosspost: send });
+    if (/^https:\/\/www\.instagram\.com\//.test(p.permalink || '')) await env.DB.prepare("INSERT OR IGNORE INTO crossposts (post_id, service, status, url, updated_at) VALUES (?, 'instagram', 'sent', ?, ?)").bind(id, p.permalink, when).run();
+    if (created && send.length) await crosspost(env, post);
+    if (++added >= 3) break; // The rest wait for the next run.
+  }
+  return added;
+}
+
+/** Runs the checks when an hour has passed since the last ones. */
+export async function syncAll(env) {
+  const last = +(await getSetting(env.DB, 'synced')) || 0;
+  if (Date.now() - last < 55 * 60000) return;
+  await setSetting(env.DB, 'synced', String(Date.now()));
+  const [media, ig] = await Promise.allSettled([syncMedia(env), syncInstagram(env)]);
+  if (ig.status === 'rejected') console.error('sync instagram', ig.reason?.message);
+  if (ig.value >= 3) await setSetting(env.DB, 'synced', '0');
+  console.log('synced', JSON.stringify(media.value), 'instagram', ig.value ?? 'failed');
 }
 
 export async function syncMedia(env) {

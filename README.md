@@ -11,7 +11,7 @@ Zak Winnick's site: blog, photos, projects, and a private posting page. It runs 
 | `src/write.js`, `src/write.client.js` | The posting page at `/write` |
 | `src/api.js` | The posting API. See [docs/API.md](docs/API.md) |
 | `src/crosspost.js` | Bluesky and Mastodon |
-| `src/sync.js` | Pulls YouTube videos and Ground Loop episodes every hour |
+| `src/sync.js` | Every hour: YouTube videos, Ground Loop episodes, and Instagram photos (through Behold) |
 | `src/auth.js` | Passkeys, sessions, app tokens, encryption |
 | `schema.sql` | Database tables |
 | `static/` | Fonts and fixed photos. These live in R2 under `static/` |
@@ -20,7 +20,7 @@ Zak Winnick's site: blog, photos, projects, and a private posting page. It runs 
 
 ```sh
 npm install
-printf 'SECRET="dev"\nSETUP_CODE="dev"\n' > .dev.vars
+printf 'LIVE="0"\nSECRET="dev"\nSETUP_CODE="dev"\n' > .dev.vars
 npx wrangler d1 execute winnick-io --local --file schema.sql
 npm run dev        # then open http://localhost:8787/?preview=dev
 npm test
@@ -36,9 +36,8 @@ After changing a file in `static/`, upload it: `npx wrangler r2 object put winni
 - `SECRET` (secret): signs sessions and encrypts account tokens. Changing it signs everyone out and disconnects Bluesky and Mastodon.
 - `SETUP_CODE` (secret): opens the test site, and creates the first passkey on each address, once.
 
-## Launch
+## Addresses
 
-1. Set `LIVE` to `"1"` and set a new `SETUP_CODE`.
-2. Add `winnick.io`, `www.winnick.io`, `zakwinnick.com`, and `www.zakwinnick.com` as custom domains on the Worker, replacing their old A and CNAME records. Leave the MX, SPF, and `_atproto` records alone: they run email and the Bluesky handle.
-3. Open `https://winnick.io/write?setup=CODE` and create a passkey. Passkeys belong to one address, so the test site's won't carry over.
-4. Connect Mastodon again if it was connected on the test site.
+`winnick.io` is the site. `www.winnick.io`, `zakwinnick.com`, and `www.zakwinnick.com` are routes on the same Worker and redirect to it, path and all. Their A, AAAA, and CNAME records still name the old hosts (omg.lol and Micro.blog), but they are proxied, so the Worker answers first. The MX, SPF, DKIM, and `_atproto` records run email and the Bluesky handle, so leave them alone.
+
+To get back in without a passkey: set a new `SETUP_CODE`, delete the `setup:winnick.io` row from `settings`, and open `https://winnick.io/write?setup=CODE`.

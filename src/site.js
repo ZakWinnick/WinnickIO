@@ -23,7 +23,7 @@ export const PROJECTS = [
     ['Overlook', 'Charge Management System', 'The software that runs the chargers.', [['Visit the Site', 'https://overlookcms.com']]],
   ]],
   ['Community', [
-    ['Bay Area Rivian Club', 'President', 'The Bay Area chapter of Rivian Clubs of America.', [['Visit the Site', 'https://bayarearivianclub.com']]],
+    ['Bay Area Rivian Club', () => (Date.now() < Date.parse('2027-01-01T08:00:00Z') ? 'Incoming President' : 'President'), 'The Bay Area chapter of Rivian Clubs of America.', [['Visit the Site', 'https://bayarearivianclub.com']]],
   ]],
 ];
 

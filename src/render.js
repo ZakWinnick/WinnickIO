@@ -58,7 +58,7 @@ ${body}
 
 const meta = (kind, iso, href) => `<div class="meta"><span>${kind}</span><time datetime="${iso}">${href ? `<a href="${href}">${longDate(iso)}</a>` : longDate(iso)}</time></div>`;
 
-const img = (p, sizes, lazy = true, cls = '') => `<a class="ph ${cls}" href="${esc(p.src)}" data-photo><img src="${esc(p.small)}" srcset="${esc(p.small)} 1000w, ${esc(p.src)} 2000w" sizes="${sizes}" alt="${esc(p.alt)}"${p.w ? ` width="${p.w}" height="${p.h}"` : ''}${lazy ? ' loading="lazy"' : ''}></a>`;
+const img = (p, sizes, lazy = true, cls = '') => `<a class="ph ${cls}" href="${esc(p.src)}" data-photo><img src="${esc(p.small)}" srcset="${esc(p.small)} 1000w, ${esc(p.src)} 2000w" sizes="${sizes}" alt="${esc(p.alt || 'Photo by Zak Winnick')}"${p.w ? ` width="${p.w}" height="${p.h}"` : ''}${lazy ? ' loading="lazy"' : ''}></a>`;
 
 export function gallery(photos, lazy) {
   if (!photos.length) return '';
@@ -66,7 +66,7 @@ export function gallery(photos, lazy) {
   if (photos.length === 1) { const p = photos[0]; return `<div class="gallery one${p.h > p.w ? ' tall' : ''}">${img(p, p.h > p.w ? '480px' : full, lazy)}</div>`; }
   const [first, ...rest] = photos;
   if (photos.length === 2 || first.h > first.w) return `<div class="gallery two">${photos.map((p) => img(p, '(min-width: 850px) 400px, 50vw', lazy)).join('')}</div>`;
-  return `<div class="gallery">${img(first, full, lazy, 'lead')}${rest.map((p) => img(p, '(min-width: 850px) 200px, 50vw')).join('')}</div>`;
+  return `<div class="gallery" style="--n:${Math.min(rest.length, 4)}">${img(first, full, lazy, 'lead')}${rest.map((p) => img(p, '(min-width: 850px) 200px, 50vw')).join('')}</div>`;
 }
 
 const mins = (s) => { const h = Math.floor(s / 3600), m = Math.round((s % 3600) / 60); return [h && `${h} Hour${h > 1 ? 's' : ''}`, m && `${m} Minute${m > 1 ? 's' : ''}`].filter(Boolean).join(' '); };
@@ -111,7 +111,7 @@ ${more ? `<p class="older"><a class="btn big" id="older" href="${esc(q(pageNo + 
   });
 }
 
-const SERVICES = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+const SERVICES = { bluesky: 'Bluesky', instagram: 'Instagram', mastodon: 'Mastodon' };
 export function single(env, p, crossposts) {
   const sent = crossposts.filter((c) => c.status === 'sent' && /^https:/.test(c.url || ''));
   const text = excerpt(p.html, 200);
@@ -141,7 +141,7 @@ export const projects = (env) => page(env, {
   title: 'Projects', path: '/projects', description: 'What Zak Winnick is working on: Current Mile, Westridge Private Aviation, Current Heading, and more.', image: '/static/img/r1t.jpg',
   body: `<main id="main" class="wide page"><div class="intro"><div><h1>Projects</h1><p>A charging network, a charter brokerage, films, apps, and a Rivian club.</p></div>
 <img src="/static/img/r1t.jpg" width="1800" height="1192" alt="Zak’s red Rivian R1T on a dirt road in the Tumey Hills"></div>
-${PROJECTS.map(([name, list]) => `<section class="group"><h2>${name}</h2>${list.map(([t, k, d, l]) => `<div class="project"><div><h3>${t}</h3><p class="kind">${k}</p><p>${d}</p></div><div class="btns">${l.map(([a, u]) => `<a class="btn" href="${u}">${a}</a>`).join('')}</div></div>`).join('')}</section>`).join('\n')}</main>`,
+${PROJECTS.map(([name, list]) => `<section class="group"><h2>${name}</h2>${list.map(([t, k, d, l]) => `<div class="project"><div><h3>${t}</h3><p class="kind">${typeof k === 'function' ? k() : k}</p><p>${d}</p></div><div class="btns">${l.map(([a, u]) => `<a class="btn" href="${u}">${a}</a>`).join('')}</div></div>`).join('')}</section>`).join('\n')}</main>`,
 });
 
 export const about = (env) => page(env, {
