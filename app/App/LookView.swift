@@ -40,7 +40,7 @@ struct LookView: View {
         return VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(l.posts.enumerated()), id: \.offset) { i, p in
                 VStack(alignment: .leading, spacing: 6) {
-                    (Text("Zak Winnick ").font(.text(compact ? 15 : 16, .bold)).foregroundStyle(Theme.ink) + Text("@" + handle).font(.text(compact ? 15 : 16)).foregroundStyle(Theme.dim)).lineLimit(1)
+                    Text("\(Text("Zak Winnick").font(.text(compact ? 15 : 16, .bold)).foregroundStyle(Theme.ink)) \(Text("@" + handle).foregroundStyle(Theme.dim))").font(.text(compact ? 15 : 16)).lineLimit(1)
                     if !p.text.isEmpty { Text(p.text).font(.text(compact ? 15 : 17)).foregroundStyle(Theme.ink).textSelection(.enabled) }
                     if p.photos > 0 { Mosaic(photos: slice(l, i), draft: draft.id).padding(.top, 6) }
                 }

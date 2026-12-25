@@ -134,7 +134,8 @@ struct SharePage: View {
         for item in items {
             for p in item.attachments ?? [] {
                 if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    await library.add([PhotoSource { try await p.prepared() }], to: d.id)
+                    nonisolated(unsafe) let source = p
+                    await library.add([PhotoSource { try await source.prepared() }], to: d.id)
                 } else if p.hasItemConformingToTypeIdentifier(UTType.url.identifier), let u = try? await p.loadItem(forTypeIdentifier: UTType.url.identifier) as? URL, !u.isFileURL {
                     let title = item.attributedContentText?.string.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     words.append(title.isEmpty || title.hasPrefix("http") ? u.absoluteString : "[\(title)](\(u.absoluteString))")

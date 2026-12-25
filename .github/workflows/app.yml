@@ -37,13 +37,13 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild build-for-testing -project WinnickIO.xcodeproj -scheme WinnickIO -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath .build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/ios.log | grep -E "(error|warning: (?!.*AppIntents)|BUILD|TEST BUILD)" || { grep -E "error" out/ios.log | sort -u | head -60; exit 1; }
+            -derivedDataPath .build CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/ios.log | grep -E "error:|BUILD" || { grep -E "error:" out/ios.log | sort -u | head -60; exit 1; }
       - name: Build for Mac
         if: '!cancelled()'
         run: |
           set -o pipefail
           xcodebuild build -project WinnickIO.xcodeproj -scheme WinnickIO -destination 'generic/platform=macOS' \
-            -derivedDataPath .build-mac CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/mac.log | grep -E "error|BUILD" || { grep -E "error" out/mac.log | sort -u | head -60; exit 1; }
+            -derivedDataPath .build-mac CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ONLY_ACTIVE_ARCH=YES ARCHS=arm64 2>&1 | tee out/mac.log | grep -E "error:|BUILD" || { grep -E "error:" out/mac.log | sort -u | head -60; exit 1; }
       - name: Test
         run: |
           set -o pipefail
