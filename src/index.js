@@ -1,7 +1,7 @@
 import { json, HttpError, newTabs } from './util.js';
 import { cookie, setCookie, sign, open, sameCode, passkeyRoute, signedIn } from './auth.js';
 import { feed, posts, postByPath, crosspostsFor, CLIP } from './db.js';
-import { mastodonFinish, sendWaiting } from './crosspost.js';
+import { mastodonFinish, xFinish, sendWaiting } from './crosspost.js';
 import { syncAll, retryCrossposts } from './sync.js';
 import { api } from './api.js';
 import * as r from './render.js';
@@ -76,6 +76,13 @@ async function route(req, env, ctx) {
       if (!(await signedIn(req, env)) || !p || p.state !== url.searchParams.get('state')) return back('Mastodon didn’t connect. Try again.');
       if (!url.searchParams.get('code')) return back('Mastodon wasn’t connected.');
       try { await mastodonFinish(env, p.pending, url.searchParams.get('code')); return back('Mastodon is connected.'); } catch (e) { return back(e.message); }
+    }
+    if (path === '/write/x') {
+      const p = await open(env, 'x', cookie(req, 'xlogin') || '');
+      const back = (m) => new Response(null, { status: 302, headers: { location: '/write?tab=settings&message=' + encodeURIComponent(m), 'set-cookie': setCookie('xlogin', '', 0) } });
+      if (!(await signedIn(req, env)) || !p || p.state !== url.searchParams.get('state')) return back('X didn’t connect. Try again.');
+      if (!url.searchParams.get('code')) return back('X wasn’t connected.');
+      try { return back(`X is connected as @${await xFinish(env, p.pending, url.searchParams.get('code'))}.`); } catch (e) { return back(e.message); }
     }
     if (assets[path]) return text(assets[path][0], assets[path][1], 'no-cache');
     if (path !== '/write') return go('/write', 302);

@@ -1,7 +1,7 @@
 import { json, HttpError, random, ymd } from './util.js';
 import { requireOwner, createToken, sign, setCookie } from './auth.js';
 import { createPost, updatePost, deletePost, postById, posts, crosspostsFor, dropSetting, getSetting, setSetting } from './db.js';
-import { crosspost, accounts, connectBluesky, mastodonStart, compose, count, LIMITS } from './crosspost.js';
+import { crosspost, accounts, connectBluesky, mastodonStart, xStart, compose, count, LIMITS } from './crosspost.js';
 import { clips } from './clips.js';
 import { marked } from 'marked';
 
@@ -50,10 +50,18 @@ const input = async (req) => {
   if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'Send JSON.');
   return b;
 };
-const show = async (env, p) => ({ ...p, html: undefined, guid: undefined, url: env.SITE_URL + p.path, crossposts: await crosspostsFor(env.DB, p.id) });
 
 export async function api(req, env, ctx, path) {
   const via = await requireOwner(req, env);
+  // The app has no switch for X yet. Its new posts go there whenever they go anywhere else, and the
+  // list it gets back leaves X out, so it doesn't take that for a change. Drop this once it has one.
+  const app = via === 'token';
+  const show = async (env, p) => ({ ...p, crosspost: app ? p.crosspost.filter((s) => s !== 'x') : p.crosspost, html: undefined, guid: undefined, url: env.SITE_URL + p.path, crossposts: await crosspostsFor(env.DB, p.id) });
+  const withX = async (b, prev) => {
+    if (!app || !Array.isArray(b.crosspost) || b.crosspost.includes('x')) return b;
+    const add = prev?.status === 'published' ? prev.crosspost.includes('x') : b.crosspost.length && (await accounts(env)).x.connected;
+    return add ? { ...b, crosspost: [...b.crosspost, 'x'] } : b;
+  };
   const [area, id, sub] = path.split('/');
   const m = req.method;
   const url = new URL(req.url);
@@ -66,7 +74,7 @@ export async function api(req, env, ctx, path) {
       return json({ posts: await Promise.all(list.map((p) => show(env, p))) });
     }
     if (!id && m === 'POST') {
-      const { post, created } = await createPost(env.DB, await input(req));
+      const { post, created } = await createPost(env.DB, await withX(await input(req)));
       if (created && post.status === 'published' && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post), created ? 201 : 200);
     }
@@ -76,7 +84,7 @@ export async function api(req, env, ctx, path) {
       return json(await show(env, p));
     }
     if (id && !sub && m === 'PATCH') {
-      const { post, goesLive } = await updatePost(env.DB, id, await input(req));
+      const { post, goesLive } = await updatePost(env.DB, id, await withX(await input(req), await postById(env.DB, id)));
       if (goesLive && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post));
     }
@@ -91,7 +99,7 @@ export async function api(req, env, ctx, path) {
       const p = await postById(env.DB, id);
       if (!p || p.status !== 'published') throw new HttpError(404, 'No such post.');
       const services = ((await input(req)).services || []).filter((s) => LIMITS[s]);
-      if (!services.length) throw new HttpError(400, 'Pick bluesky or mastodon.');
+      if (!services.length) throw new HttpError(400, 'Pick bluesky, mastodon or x.');
       await crosspost(env, p, services);
       return json(await show(env, p));
     }
@@ -112,6 +120,11 @@ export async function api(req, env, ctx, path) {
     const { pending, authorize } = await mastodonStart(env, url.origin, (await input(req)).server);
     const state = random(18);
     return json({ url: authorize(state) }, 200, { 'set-cookie': setCookie('mastodon', await sign(env, 'mastodon', { state, pending }, 900), 900) });
+  }
+  if (area === 'accounts' && id === 'x' && m === 'PUT') {
+    const { pending, authorize } = await xStart(env, url.origin, await input(req));
+    const state = random(18);
+    return json({ url: authorize(state) }, 200, { 'set-cookie': setCookie('xlogin', await sign(env, 'x', { state, pending }, 900), 900) });
   }
   if (area === 'accounts' && id === 'instagram' && m === 'PUT') { await setSetting(env.DB, 'instagram:crosspost', (await input(req)).crosspost === true ? '1' : '0'); return json({ ok: true }); }
   if (area === 'accounts' && LIMITS[id] && m === 'DELETE') { await dropSetting(env.DB, 'account:' + id); return json(await accounts(env)); }

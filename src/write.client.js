@@ -9,7 +9,7 @@ async function api(path, opt = {}) {
   return d;
 }
 const say = (t) => { const m = $('#message'); m.textContent = t || ''; m.hidden = !t; if (t) m.scrollIntoView({ block: 'nearest' }); };
-const NAMES = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+const NAMES = { bluesky: 'Bluesky', mastodon: 'Mastodon', x: 'X' };
 const ALL = { ...NAMES, instagram: 'Instagram' };
 
 // Tabs
@@ -34,7 +34,7 @@ let dirty = false;
 let newId = crypto.randomUUID();
 const KEY = 'write:unsaved';
 const fields = { title: $('#title'), body: $('#body'), label: $('#label') };
-const boxes = { bluesky: $('#bluesky'), mastodon: $('#mastodon') };
+const boxes = { bluesky: $('#bluesky'), mastodon: $('#mastodon'), x: $('#x') };
 
 const data = (status) => ({
   title: fields.title.value.trim(), body: fields.body.value.trim(), label: photos.length ? fields.label.value.trim() : '', status,
@@ -268,6 +268,10 @@ function drawAccounts() {
   $('#s-bluesky').replaceChildren(connected.bluesky.connected ? off('bluesky') : b);
   const sv = el('input', { value: 'mastodon.social', ariaLabel: 'Mastodon server', autocomplete: 'off' });
   $('#s-mastodon').replaceChildren(connected.mastodon.connected ? off('mastodon') : el('form', { onsubmit: async (e) => { e.preventDefault(); try { location.href = (await api('accounts/mastodon', { method: 'PUT', json: { server: sv.value } })).url; } catch (x) { say(x.message); } } }, el('p', { className: 'hint', textContent: 'You’ll approve this on Mastodon, then come back here.' }), sv, el('button', { className: 'btn', textContent: 'Connect' })));
+  const id = el('input', { placeholder: 'Client ID', ariaLabel: 'X Client ID', autocomplete: 'off', spellcheck: false });
+  const secret = el('input', { type: 'password', placeholder: 'Client Secret', ariaLabel: 'X Client Secret', autocomplete: 'off' });
+  $('#s-x').replaceChildren(connected.x.connected ? off('x') : el('form', { onsubmit: async (e) => { e.preventDefault(); try { location.href = (await api('accounts/x', { method: 'PUT', json: { id: id.value, secret: secret.value } })).url; } catch (x) { say(x.message); } } },
+    el('p', { className: 'hint' }, 'Make an app in ', el('a', { href: 'https://console.x.com', target: '_blank', rel: 'noopener', textContent: 'X’s Developer Console' }), `, with ${location.origin}/write/x as its callback address. Paste its OAuth 2.0 keys here. They’re stored encrypted, and you’ll approve this on X next.`), id, secret, el('button', { className: 'btn', textContent: 'Connect' })));
 }
 async function drawTokens(fresh) {
   const { tokens } = await api('tokens');

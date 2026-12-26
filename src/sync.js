@@ -82,7 +82,7 @@ export async function syncInstagram(env) {
     for (const m of shots) photos.push(await savePhoto(env, m, when.slice(0, 4)));
     const fresh = Date.now() - Date.parse(when) < 2 * 86400000;
     let send = [];
-    if (fresh && (await getSetting(env.DB, 'instagram:crosspost')) === '1') { const a = await accounts(env); send = Object.keys(a).filter((s) => a[s].connected); }
+    if (fresh && (await getSetting(env.DB, 'instagram:crosspost')) === '1') { const a = await accounts(env); send = ['bluesky', 'mastodon'].filter((s) => a[s].connected); }
     const { post, created } = await createPost(env.DB, { id, body: captionToMarkdown(p.caption), photos, tags: ['Instagram'], published_at: when, crosspost: send });
     if (/^https:\/\/www\.instagram\.com\//.test(p.permalink || '')) await env.DB.prepare("INSERT OR IGNORE INTO crossposts (post_id, service, status, url, updated_at) VALUES (?, 'instagram', 'sent', ?, ?)").bind(id, p.permalink, when).run();
     if (created && send.length) await crosspost(env, post);

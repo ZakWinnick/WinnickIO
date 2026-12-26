@@ -10,7 +10,7 @@ Zak Winnick's site: blog, photos, projects, and a private posting page. It runs 
 | `src/render.js`, `src/site.css` | Public pages and feeds |
 | `src/write.js`, `src/write.client.js` | The posting page at `/write` |
 | `src/api.js` | The posting API. See [docs/API.md](docs/API.md) |
-| `src/crosspost.js` | Bluesky and Mastodon |
+| `src/crosspost.js` | Bluesky, Mastodon and X |
 | `src/sync.js` | Every hour: YouTube videos, Ground Loop episodes, and Instagram photos (through Behold) |
 | `src/auth.js` | Passkeys, sessions, app tokens, encryption |
 | `schema.sql` | Database tables |
