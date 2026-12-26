@@ -122,7 +122,7 @@ ${more ? `<p class="older"><a class="btn big" id="older" href="${esc(q(pageNo + 
   });
 }
 
-const SERVICES = { bluesky: 'Bluesky', instagram: 'Instagram', mastodon: 'Mastodon' };
+const SERVICES = { bluesky: 'Bluesky', instagram: 'Instagram', mastodon: 'Mastodon', x: 'X' };
 export function single(env, p, crossposts) {
   const sent = crossposts.filter((c) => c.status === 'sent' && /^https:/.test(c.url || ''));
   const text = excerpt(p.html, 200);

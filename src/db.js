@@ -72,7 +72,7 @@ function clean(input, prev = {}) {
   const out = {
     title: str('title', 300).trim(), label: str('label', 80).trim() || null, body: str('body', 200000).trim(), photos, clips, status,
     tags: list('tags').map((t) => String(t).slice(0, 60)),
-    crosspost: [...new Set(list('crosspost'))].filter((s) => s === 'bluesky' || s === 'mastodon'),
+    crosspost: [...new Set(list('crosspost'))].filter((s) => ['bluesky', 'mastodon', 'x'].includes(s)),
   };
   if (!out.title && !out.body && !photos.length && !clips.length) throw new HttpError(400, 'Nothing to post yet.');
   return out;

@@ -9,7 +9,7 @@ async function api(path, opt = {}) {
   return d;
 }
 const say = (t) => { const m = $('#message'); m.textContent = t || ''; m.hidden = !t; if (t) m.scrollIntoView({ block: 'nearest' }); };
-const NAMES = { bluesky: 'Bluesky', mastodon: 'Mastodon' };
+const NAMES = { bluesky: 'Bluesky', mastodon: 'Mastodon', x: 'X' };
 const ALL = { ...NAMES, instagram: 'Instagram' };
 
 // Tabs
@@ -34,7 +34,7 @@ let dirty = false;
 let newId = crypto.randomUUID();
 const KEY = 'write:unsaved';
 const fields = { title: $('#title'), body: $('#body'), label: $('#label') };
-const boxes = { bluesky: $('#bluesky'), mastodon: $('#mastodon') };
+const boxes = { bluesky: $('#bluesky'), mastodon: $('#mastodon'), x: $('#x') };
 
 const data = (status) => ({
   title: fields.title.value.trim(), body: fields.body.value.trim(), label: photos.length ? fields.label.value.trim() : '', status,
@@ -259,8 +259,9 @@ $('#more').onclick = () => loadPosts(false);
 // Settings
 async function getAccounts() { connected = await api('accounts'); $('#held').hidden = connected.live; $('#igx').checked = !!connected.instagram?.crosspost; }
 $('#igx').onchange = async (e) => { try { await api('accounts/instagram', { method: 'PUT', json: { crosspost: e.target.checked } }); } catch (x) { e.target.checked = !e.target.checked; say(x.message); } };
+const off = (s) => el('div', {}, el('p', { textContent: `Connected as @${connected[s].handle}.` }), el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Disconnect', onclick: async () => { if (!confirm(`Stop posting to ${NAMES[s]}?`)) return; await api('accounts/' + s, { method: 'DELETE' }).catch((e) => say(e.message)); await getAccounts(); drawAccounts(); load(null); } })));
 function drawAccounts() {
-  const off = (s) => el('div', {}, el('p', { textContent: `Connected as @${connected[s].handle}.` }), el('div', { className: 'row' }, el('button', { className: 'btn', textContent: 'Disconnect', onclick: async () => { if (!confirm(`Stop posting to ${NAMES[s]}?`)) return; await api('accounts/' + s, { method: 'DELETE' }).catch((e) => say(e.message)); await getAccounts(); drawAccounts(); load(null); } })));
+  drawX();
   const h = el('input', { placeholder: 'winnick.io', value: 'winnick.io', autocomplete: 'username', ariaLabel: 'Bluesky handle' });
   const pw = el('input', { type: 'password', placeholder: 'App password', autocomplete: 'off', ariaLabel: 'Bluesky app password' });
   const b = el('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('accounts/bluesky', { method: 'PUT', json: { handle: h.value, password: pw.value } }); await getAccounts(); drawAccounts(); if (!editing && !dirty) load(null); say('Bluesky is connected.'); } catch (x) { say(x.message); } } },
@@ -268,6 +269,13 @@ function drawAccounts() {
   $('#s-bluesky').replaceChildren(connected.bluesky.connected ? off('bluesky') : b);
   const sv = el('input', { value: 'mastodon.social', ariaLabel: 'Mastodon server', autocomplete: 'off' });
   $('#s-mastodon').replaceChildren(connected.mastodon.connected ? off('mastodon') : el('form', { onsubmit: async (e) => { e.preventDefault(); try { location.href = (await api('accounts/mastodon', { method: 'PUT', json: { server: sv.value } })).url; } catch (x) { say(x.message); } } }, el('p', { className: 'hint', textContent: 'You’ll approve this on Mastodon, then come back here.' }), sv, el('button', { className: 'btn', textContent: 'Connect' })));
+}
+function drawX() {
+  if (connected.x.connected) return $('#s-x').replaceChildren(off('x'));
+  const f = { key: 'API Key', secret: 'API Key Secret', token: 'Access Token', tokenSecret: 'Access Token Secret' };
+  const boxes = Object.fromEntries(Object.entries(f).map(([k, n]) => [k, el('input', { type: 'password', placeholder: n, ariaLabel: n, autocomplete: 'off' })]));
+  $('#s-x').replaceChildren(el('form', { onsubmit: async (e) => { e.preventDefault(); try { await api('accounts/x', { method: 'PUT', json: Object.fromEntries(Object.entries(boxes).map(([k, b]) => [k, b.value])) }); await getAccounts(); drawAccounts(); if (!editing && !dirty) load(null); say('X is connected.'); } catch (x) { say(x.message); } } },
+    el('p', { className: 'hint' }, 'In ', el('a', { href: 'https://console.x.com', target: '_blank', rel: 'noopener', textContent: 'X’s Developer Console' }), ', make an app, set it to Read and Write, then create its Access Token. X charges for each post, and more for one with a link. The keys are stored encrypted.'), ...Object.values(boxes), el('button', { className: 'btn', textContent: 'Connect' })));
 }
 async function drawTokens(fresh) {
   const { tokens } = await api('tokens');

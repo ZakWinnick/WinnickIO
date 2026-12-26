@@ -242,7 +242,7 @@ struct Composer: View {
                 Card {
                     ForEach(Service.allCases) { s in
                         ServiceToggle(service: s, detail: library.accounts?[s].connected == false ? "Not Connected" : looks[s.rawValue]?.summary, on: Binding(
-                            get: { draft.services.contains(s) },
+                            get: { draft.services.contains(s) && library.accounts?[s].connected != false },
                             set: { on in library.change(id) { if on { $0.services.insert(s) } else { $0.services.remove(s) } } }
                         ))
                         .disabled(library.accounts?[s].connected == false)

@@ -80,7 +80,7 @@ struct SharePage: View {
                     }
                 }
                 Card {
-                    ForEach(Service.allCases) { s in
+                    ForEach(Service.allCases.filter { library.accounts?[$0].connected != false }) { s in
                         ServiceToggle(service: s, on: Binding(get: { draft.services.contains(s) }, set: { on in if let id { library.change(id) { if on { $0.services.insert(s) } else { $0.services.remove(s) } } } }))
                     }
                 }

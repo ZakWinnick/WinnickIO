@@ -1,7 +1,7 @@
 import { json, HttpError, random, ymd } from './util.js';
 import { requireOwner, createToken, sign, setCookie } from './auth.js';
 import { createPost, updatePost, deletePost, postById, posts, crosspostsFor, dropSetting, getSetting, setSetting } from './db.js';
-import { crosspost, accounts, connectBluesky, mastodonStart, compose, count, LIMITS } from './crosspost.js';
+import { crosspost, accounts, connectBluesky, connectX, mastodonStart, compose, count, LIMITS } from './crosspost.js';
 import { clips } from './clips.js';
 import { marked } from 'marked';
 
@@ -52,6 +52,13 @@ const input = async (req) => {
 };
 const show = async (env, p) => ({ ...p, html: undefined, guid: undefined, url: env.SITE_URL + p.path, crossposts: await crosspostsFor(env.DB, p.id) });
 
+/** Leaves out networks that aren't connected, so an app that offers one can't cause a failure. */
+const onlyConnected = async (env, b) => {
+  if (!Array.isArray(b.crosspost) || !b.crosspost.length || b.status === 'draft') return b;
+  const a = await accounts(env);
+  return { ...b, crosspost: b.crosspost.filter((s) => a[s]?.connected) };
+};
+
 export async function api(req, env, ctx, path) {
   const via = await requireOwner(req, env);
   const [area, id, sub] = path.split('/');
@@ -66,7 +73,7 @@ export async function api(req, env, ctx, path) {
       return json({ posts: await Promise.all(list.map((p) => show(env, p))) });
     }
     if (!id && m === 'POST') {
-      const { post, created } = await createPost(env.DB, await input(req));
+      const { post, created } = await createPost(env.DB, await onlyConnected(env, await input(req)));
       if (created && post.status === 'published' && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post), created ? 201 : 200);
     }
@@ -76,7 +83,7 @@ export async function api(req, env, ctx, path) {
       return json(await show(env, p));
     }
     if (id && !sub && m === 'PATCH') {
-      const { post, goesLive } = await updatePost(env.DB, id, await input(req));
+      const { post, goesLive } = await updatePost(env.DB, id, await onlyConnected(env, await input(req)));
       if (goesLive && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post));
     }
@@ -91,7 +98,7 @@ export async function api(req, env, ctx, path) {
       const p = await postById(env.DB, id);
       if (!p || p.status !== 'published') throw new HttpError(404, 'No such post.');
       const services = ((await input(req)).services || []).filter((s) => LIMITS[s]);
-      if (!services.length) throw new HttpError(400, 'Pick bluesky or mastodon.');
+      if (!services.length) throw new HttpError(400, 'Pick bluesky, mastodon or x.');
       await crosspost(env, p, services);
       return json(await show(env, p));
     }
@@ -108,6 +115,7 @@ export async function api(req, env, ctx, path) {
   // Account and token changes are only for the signed-in browser, so a lost app token can't widen its own reach.
   if (via !== 'browser') throw new HttpError(403, 'Do this from the website.');
   if (area === 'accounts' && id === 'bluesky' && m === 'PUT') { await connectBluesky(env, await input(req)); return json(await accounts(env)); }
+  if (area === 'accounts' && id === 'x' && m === 'PUT') { await connectX(env, await input(req)); return json(await accounts(env)); }
   if (area === 'accounts' && id === 'mastodon' && m === 'PUT') {
     const { pending, authorize } = await mastodonStart(env, url.origin, (await input(req)).server);
     const state = random(18);

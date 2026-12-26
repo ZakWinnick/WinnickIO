@@ -10,7 +10,7 @@ Zak Winnick's site: blog, photos, projects, and a private posting page. It runs 
 | `src/render.js`, `src/site.css` | Public pages and feeds |
 | `src/write.js`, `src/write.client.js` | The posting page at `/write` |
 | `src/api.js` | The posting API. See [docs/API.md](docs/API.md) |
-| `src/crosspost.js` | Bluesky and Mastodon |
+| `src/crosspost.js` | Bluesky, Mastodon and X |
 | `src/sync.js` | Every hour: YouTube videos, Ground Loop episodes, and Instagram photos (through Behold) |
 | `src/auth.js` | Passkeys, sessions, app tokens, encryption |
 | `schema.sql` | Database tables |
@@ -33,7 +33,7 @@ After changing a file in `static/`, upload it: `npx wrangler r2 object put winni
 
 - `LIVE`: `"0"` is the test site. It needs the preview code, stays out of search, and never sends to other networks. `"1"` is public.
 - `SITE_URL`: the public address. When live, any other host sent to the Worker redirects here with its path.
-- `SECRET` (secret): signs sessions and encrypts account tokens. Changing it signs everyone out and disconnects Bluesky and Mastodon.
+- `SECRET` (secret): signs sessions and encrypts account tokens. Changing it signs everyone out and disconnects Bluesky, Mastodon and X.
 - `SETUP_CODE` (secret): opens the test site, and creates the first passkey on each address, once.
 
 ## Addresses

@@ -18,7 +18,7 @@ enum Demo {
         }
         let pacifica = [pic("2025/9ce6c78eb3", "A sea stack off Pacifica", 1800, 1350), pic("2025/bb8adcbbed", "The beach and bluffs at Pacifica", 1800, 1350), pic("2025/3d57c25209", "", 1800, 1350)]
         let words = "Hung out in Pacifica for National Public Lands Day, doing a habitat restoration with the [Bay Area Rivian Club](https://bayarearivianclub.com) and the [Pacific Beach Coalition](https://pacificbeachcoalition.org)."
-        var d = Draft(services: [.bluesky, .mastodon])
+        var d = Draft(services: [.bluesky, .mastodon, .x])
         d.body = words
         d.label = "Pacifica"
         d.photos = pacifica.map { DraftPhoto(w: $0.w, h: $0.h, alt: $0.alt, remote: $0) }
@@ -29,7 +29,7 @@ enum Demo {
             d.photos = []; d.label = ""
             d.clips = [film, voice].map { DraftClip(type: $0.type, w: $0.w, h: $0.h, seconds: $0.seconds, bytes: $0.bytes, alt: $0.alt, poster: $0.poster, remote: $0) }
         }
-        if screen == "blank" { d = Draft(services: [.bluesky, .mastodon]) }
+        if screen == "blank" { d = Draft(services: [.bluesky, .mastodon, .x]) }
         let sent = [Crosspost(service: "bluesky", status: "sent", url: "https://bsky.app"), Crosspost(service: "mastodon", status: "failed", error: "Couldn’t connect. Trying again soon.")]
         l.fill(posts: [
             post("ig-1", "2026-12-10", "It was a good dAIy…", [pic("2026/ig-18105266117425529", "Rivian Autonomy and AI Day badge"), pic("2026/ig-18105471137386472", "The crowd in front of the stage"), pic("2026/ig-17996362269115538", "Ice cream under the redwoods")]),
@@ -38,17 +38,17 @@ enum Demo {
             post("sample-4", "2026-06-21", "Every Father’s Day, I post something about my dad. This year, I’m letting him do the talking.", [], title: "The Man Who Helped Build the Studio Tour: My Dad, in His Own Words"),
             post("ig-5", "2026-06-19", "New windshield, courtesy of [@nexautous](https://www.instagram.com/nexautous/)! Special shoutout to Keith and Tyler!", [pic("2026/ig-17884907439603388", "Red Rivian R1T outside Nex Automotive")]),
             Post(id: "sample-6", title: "", label: nil, body: "The Valley, tonight.", photos: [], tags: [], status: "published", crosspost: [], publishedAt: try! Date("2026-06-10T20:00:00Z", strategy: .iso8601), updatedAt: .now, url: API.site, crossposts: [], clipList: [film, voice]),
-        ], drafts: [d], accounts: Accounts(bluesky: .init(connected: true, handle: "winnick.io"), mastodon: .init(connected: true, handle: "zakwinnick@mastodon.social")))
+        ], drafts: [d], accounts: Accounts(bluesky: .init(connected: true, handle: "winnick.io"), mastodon: .init(connected: true, handle: "zakwinnick@mastodon.social"), x: .init(connected: true, handle: "ZakWinnick")))
         Navigator.shared.open = switch screen { case "blank", "new", "preview", "clips", "record": .draft(d.id); case "clip": .post("sample-6"); case "post": .post("sample-3"); default: nil }
         return l
     }
     static let looks: [String: Look] = {
         if screen == "clips" {
             let t = "Gorgeous night in The Valley. Here’s the sunset, and what I was thinking about while I watched it."
-            return ["bluesky": Look(posts: [.init(text: t + "\n\nListen: winnick.io/2026/12/25/gorgeous-night", count: 142, photos: 0, clip: 0)], whole: true, limit: 300, note: "Bluesky doesn’t take audio, so this links to winnick.io."), "mastodon": Look(posts: [.init(text: t, count: 97, photos: 0, clip: 0), .init(text: "", count: 0, photos: 0, clip: 1)], whole: true, limit: 500)]
+            return ["bluesky": Look(posts: [.init(text: t + "\n\nListen: winnick.io/2026/12/25/gorgeous-night", count: 142, photos: 0, clip: 0)], whole: true, limit: 300, note: "Bluesky doesn’t take audio, so this links to winnick.io."), "mastodon": Look(posts: [.init(text: t, count: 97, photos: 0, clip: 0), .init(text: "", count: 0, photos: 0, clip: 1)], whole: true, limit: 500), "x": Look(posts: [.init(text: t + "\n\nListen: winnick.io/2026/12/25/gorgeous-night", count: 131, photos: 0, clip: 0)], whole: true, limit: 280, note: "X doesn’t take audio, so this links to winnick.io.")]
         }
         let t = "Hung out in Pacifica for National Public Lands Day, doing a habitat restoration with the Bay Area Rivian Club and the Pacific Beach Coalition."
-        return ["bluesky": Look(posts: [.init(text: t, count: 140, photos: 3)], whole: true, limit: 300), "mastodon": Look(posts: [.init(text: t.replacingOccurrences(of: "Club", with: "Club (https://bayarearivianclub.com/)"), count: 196, photos: 3)], whole: true, limit: 500)]
+        return ["bluesky": Look(posts: [.init(text: t, count: 140, photos: 3)], whole: true, limit: 300), "mastodon": Look(posts: [.init(text: t.replacingOccurrences(of: "Club", with: "Club (https://bayarearivianclub.com/)"), count: 196, photos: 3)], whole: true, limit: 500), "x": Look(posts: [.init(text: t, count: 140, photos: 3)], whole: true, limit: 280)]
     }()
     /// Opens every kind of page and leaves it again, three times over. Says so when it's done.
     @MainActor static func tour(_ l: Library) async {

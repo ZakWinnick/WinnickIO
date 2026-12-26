@@ -1,9 +1,11 @@
 import Foundation
 
 enum Service: String, Codable, CaseIterable, Identifiable, Hashable, Sendable {
-    case bluesky, mastodon
+    case bluesky, mastodon, x
     var id: String { rawValue }
-    var name: String { self == .bluesky ? "Bluesky" : "Mastodon" }
+    var name: String {
+        switch self { case .bluesky: "Bluesky"; case .mastodon: "Mastodon"; case .x: "X" }
+    }
 }
 
 struct Photo: Codable, Hashable, Sendable {
@@ -164,7 +166,11 @@ struct Account: Codable, Hashable, Sendable { var connected: Bool; var handle: S
 struct Accounts: Codable, Hashable, Sendable {
     var bluesky: Account
     var mastodon: Account
-    subscript(_ s: Service) -> Account { s == .bluesky ? bluesky : mastodon }
+    /// Missing from copies saved before version 1.2.
+    var x: Account?
+    subscript(_ s: Service) -> Account {
+        switch s { case .bluesky: bluesky; case .mastodon: mastodon; case .x: x ?? Account(connected: false) }
+    }
 }
 
 enum Markup {

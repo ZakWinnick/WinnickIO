@@ -2,11 +2,15 @@ import { htmlToText, decode, HttpError } from './util.js';
 import { getSetting, setSetting, row } from './db.js';
 import { seal, unseal } from './auth.js';
 
-export const LIMITS = { bluesky: 300, mastodon: 500 };
+export const LIMITS = { bluesky: 300, mastodon: 500, x: 280 };
 const URLS = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]}'’]/g;
 const seg = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const graphemes = (s) => [...seg.segment(s)].map((x) => x.segment);
-export const count = (service, s) => graphemes(service === 'mastodon' ? s.replace(URLS, 'x'.repeat(23)) : s).length;
+// X counts every address as 23, bare ones like winnick.io too, and emoji and most non-Latin letters as 2.
+const X_URLS = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]}'’]|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|app|dev|gov|edu|me|us|tv|fm|energy|link|social)\b(?:\/[^\s<>"]*[^\s<>".,;:!?)\]}'’])?/gi;
+const light = (c) => c <= 0x10ff || (c >= 0x2000 && c <= 0x200d) || (c >= 0x2010 && c <= 0x201f) || (c >= 0x2032 && c <= 0x2037);
+const weigh = (s) => graphemes(s.replace(X_URLS, 'x'.repeat(23))).reduce((n, g) => n + (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g) ? 2 : [...g].reduce((m, c) => m + (light(c.codePointAt(0)) ? 1 : 2), 0)), 0);
+export const count = (service, s) => (service === 'x' ? weigh(s) : graphemes(service === 'mastodon' ? s.replace(URLS, 'x'.repeat(23)) : s).length);
 
 function cut(s, max) {
   const g = graphemes(s);
@@ -14,7 +18,7 @@ function cut(s, max) {
   return g.slice(0, max - 1).join('').replace(/\s+\S*$/, '').replace(/[\s.,;:…]+$/, '') + '…';
 }
 
-const PHOTOS = { bluesky: 10, mastodon: 4 }; // Per post.
+const PHOTOS = { bluesky: 10, mastodon: 4, x: 4 }; // Per post.
 
 /** Why a video or recording can't go to a network as itself. Null when it can. */
 function refusal(service, c) {
@@ -22,6 +26,9 @@ function refusal(service, c) {
     if (c.type === 'audio') return 'Bluesky doesn’t take audio, so this links to winnick.io.';
     if (c.seconds > 600) return 'Bluesky stops at 10 minutes, so this links to winnick.io.';
     if (c.bytes > 300e6) return 'Bluesky stops at 300 MB, so this links to winnick.io.';
+  } else if (service === 'x') {
+    if (c.type === 'audio') return 'X doesn’t take audio, so this links to winnick.io.';
+    if (c.seconds > 1200) return 'X stops at 20 minutes, so this links to winnick.io.';
   } else if (c.bytes > 99 * 1024 * 1024) return 'Mastodon stops at 99 MB, so this links to winnick.io.';
   return null;
 }
@@ -62,7 +69,11 @@ function split(text, service) {
       const far = ok.at(-1).at; const half = from + (far - from) * 0.4;
       const late = ok.filter((g) => g.at >= half);
       end = (late.findLast((g) => /\n\s*\n/.test(g.gap)) || late.findLast((g) => /[.!?…]["”’)]*$/.test(text.slice(from, g.at)) || g.gap.includes('\n')) || ok.at(-1)).at;
-    } else end = from + graphemes(text.slice(from)).slice(0, max).join('').length; // One enormous word.
+    } else { // One enormous word.
+      const g = graphemes(text.slice(from)); let n = Math.min(g.length, max);
+      while (n > 1 && !fits(from + g.slice(0, n).join('').length)) n--;
+      end = from + g.slice(0, n).join('').length;
+    }
     parts.push([from, end]);
     from = end + text.slice(end).match(/^\s*/)[0].length;
   }
@@ -89,7 +100,8 @@ export function compose(post, service, siteUrl) {
   } else {
     // Mastodon has no inline links, so the address follows the words. A name from another
     // network becomes just the address: "@name" there would tag whoever has it on Mastodon.
-    ({ text } = relabel(text, links, (t, url) => (t.startsWith('@') || t.replace(/^https?:\/\/|\/$/g, '') === url.replace(/^https?:\/\/|\/$/g, '') ? url : `${t} (${url})`)));
+    // X charges far more for a post with a link, so there a name just loses its @.
+    ({ text } = relabel(text, links, (t, url) => (service === 'x' && t.startsWith('@') ? t.slice(1) : t.startsWith('@') || t.replace(/^https?:\/\/|\/$/g, '') === url.replace(/^https?:\/\/|\/$/g, '') ? url : `${t} (${url})`)));
     links = [];
   }
   const photos = [...post.photos, ...inline(post.html)];
@@ -250,6 +262,49 @@ export function bskyRecord(o, images, createdAt, reply, blob) {
   return record;
 }
 
+// X signs each request with four keys that belong to the account and don't expire (OAuth 1.0a).
+const pct = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+export async function xSign(a, method, url, { nonce = crypto.randomUUID().replace(/-/g, ''), time = Math.floor(Date.now() / 1000) } = {}) {
+  const u = new URL(url);
+  const o = { oauth_consumer_key: a.key, oauth_nonce: nonce, oauth_signature_method: 'HMAC-SHA1', oauth_timestamp: String(time), oauth_token: a.token, oauth_version: '1.0' };
+  const all = [...Object.entries(o), ...u.searchParams].map(([k, v]) => [pct(k), pct(v)]).sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p[1] < q[1] ? -1 : 1)).map((p) => p.join('=')).join('&');
+  const te = new TextEncoder();
+  const k = await crypto.subtle.importKey('raw', te.encode(`${pct(a.secret)}&${pct(a.tokenSecret)}`), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
+  o.oauth_signature = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, te.encode([method, pct(u.origin + u.pathname), pct(all)].join('&'))))));
+  return 'OAuth ' + Object.entries(o).map(([n, v]) => `${pct(n)}="${pct(v)}"`).join(', ');
+}
+async function xCall(a, method, path, body, ms = 60000) {
+  const url = 'https://api.x.com/2/' + path;
+  const form = body instanceof FormData;
+  const res = await fetch(url, { method, headers: { authorization: await xSign(a, method, url), ...(body && !form ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: form ? body : JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const why = d.detail || d.errors?.[0]?.message || d.title || res.status;
+    const say = res.status === 402 || /credit/i.test(why) ? 'Out of credits. Add some at console.x.com, then retry.' : res.status === 401 ? 'The keys were turned down. Connect X again in Settings.' : why;
+    throw Object.assign(new Error(`X: ${say}`), { status: res.status, copy: /duplicate/i.test(why) });
+  }
+  return Object.assign(d, { access: res.headers.get('x-access-level') });
+}
+/** Uploads a photo or video in 4 MB pieces and returns its id. */
+async function xMedia(env, a, src, category, step) {
+  const key = src.replace(/^\/uploads\//, '');
+  const o = await env.MEDIA.head(key);
+  if (!o) throw new Error('A photo or video is missing from storage.');
+  const type = o.httpMetadata?.contentType || (category === 'tweet_video' ? 'video/mp4' : 'image/jpeg');
+  const { data: { id } } = await xCall(a, 'POST', 'media/upload/initialize', { media_type: type, total_bytes: o.size, media_category: type === 'image/gif' ? 'tweet_gif' : category });
+  const size = 4 * 1024 * 1024;
+  for (let i = 0; i * size < o.size; i++) {
+    const bytes = await (await env.MEDIA.get(key, { range: { offset: i * size, length: Math.min(size, o.size - i * size) } })).arrayBuffer();
+    for (let t = 1; ; t++) {
+      const f = new FormData(); f.append('segment_index', String(i)); f.append('media', new Blob([bytes], { type: 'application/octet-stream' }), 'part');
+      try { await xCall(a, 'POST', `media/upload/${id}/append`, f, 120000); break; } catch (e) { if (t === 3 || (e.status >= 400 && e.status < 500 && e.status !== 429)) throw e; await pause(1500 * t); }
+    }
+    await step();
+  }
+  await xCall(a, 'POST', `media/upload/${id}/finalize`);
+  return id;
+}
+
 // Each returns the address of the first post. A retry picks up where the last try stopped:
 // Bluesky by asking for the record it would have made, Mastodon from the saved list of parts.
 export const send = {
@@ -326,6 +381,41 @@ export const send = {
     }
     return done[0].url;
   },
+  async x(env, acct, post, list, { again, parts, step, deadline, wait = 5000 }) {
+    const done = [...parts];
+    for (const [i, o] of list.entries()) {
+      if (done[i]?.id) continue;
+      // What's uploaded is saved, so another run doesn't pay for it or wait for it twice.
+      const media = (done[i] ||= { media: [] }).media;
+      const all = [...o.photos, ...(o.clip ? [o.clip] : [])];
+      for (const [n, p] of all.entries()) {
+        if (media[n]) continue;
+        media[n] = await xMedia(env, acct, p.src, p === o.clip ? 'tweet_video' : 'tweet_image', step);
+        await step(done);
+        if (p.alt && p !== o.clip) await xCall(acct, 'POST', 'media/metadata', { id: media[n], metadata: { alt_text: { text: p.alt.slice(0, 1000) } } }).catch((e) => console.error('x alt text', e.message));
+      }
+      for (const id of o.clip || o.photos.some((p) => p.src.endsWith('.gif')) ? media : []) {
+        for (;;) {
+          const s = (await xCall(acct, 'GET', `media/upload?command=STATUS&media_id=${id}`)).data?.processing_info;
+          if (!s || s.state === 'succeeded') break;
+          if (s.state === 'failed') { done.length = i; await step(done); throw new Error(`X: ${s.error?.message || 'The video couldn’t be processed.'}`); }
+          if (Date.now() > deadline) throw new Later();
+          await step();
+          await pause(Math.max(wait, Math.min(s.check_after_secs || 0, 30) * (wait ? 1000 : 0)));
+        }
+      }
+      try {
+        const { data } = await xCall(acct, 'POST', 'tweets', { text: o.text, ...(media.length ? { media: { media_ids: media } } : {}), ...(i ? { reply: { in_reply_to_tweet_id: done[i - 1].id } } : {}) });
+        done[i] = { id: data.id, url: `https://x.com/${acct.handle}/status/${data.id}` };
+      } catch (e) {
+        // An earlier try got through and only its answer was lost. X won't say which post it was.
+        if (!(e.copy && again && i === list.length - 1)) throw e;
+        done[i] = { id: 'sent', url: `https://x.com/${acct.handle}` };
+      }
+      await step(done);
+    }
+    return done[0].url;
+  },
 };
 
 const note = (db, id, service, status, url, error, attempts) => db.prepare(
@@ -385,7 +475,7 @@ export async function crosspost(env, post, services = post.crosspost, patient = 
 export const account = async (env, service) => unseal(env, await getSetting(env.DB, 'account:' + service));
 export async function accounts(env) {
   const out = {};
-  for (const s of ['bluesky', 'mastodon']) { const a = await account(env, s).catch(() => null); out[s] = a ? { connected: true, handle: a.handle } : { connected: false }; }
+  for (const s of Object.keys(LIMITS)) { const a = await account(env, s).catch(() => null); out[s] = a ? { connected: true, handle: a.handle } : { connected: false }; }
   return out;
 }
 
@@ -397,6 +487,14 @@ export async function connectBluesky(env, { handle, password }) {
   const acct = { handle, password, pds: 'https://bsky.social' };
   const s = await bskyLogin(acct).catch((e) => { throw new HttpError(400, e.message); });
   await setSetting(env.DB, 'account:bluesky', await seal(env, { ...acct, did: s.did, handle: s.handle }));
+}
+
+export async function connectX(env, input) {
+  const a = {};
+  for (const k of ['key', 'secret', 'token', 'tokenSecret']) { a[k] = String(input[k] || '').trim(); if (!/^[\w-]{15,200}$/.test(a[k])) throw new HttpError(400, 'Paste all four keys from X.'); }
+  const me = await xCall(a, 'GET', 'users/me').catch((e) => { throw new HttpError(400, e.status === 401 ? 'X turned those keys down. Copy all four again.' : e.message); });
+  if (me.access === 'read') throw new HttpError(400, 'Those keys can only read. In X’s console, set the app to Read and Write, regenerate the Access Token, and paste the new pair.');
+  await setSetting(env.DB, 'account:x', await seal(env, { ...a, handle: me.data.username }));
 }
 
 const SCOPES = 'read:accounts write:media write:statuses';

@@ -11,7 +11,7 @@ struct ConnectView: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer()
             Text("WINNICK.IO").font(.custom("Archivo-Bold", size: 22, relativeTo: .title2)).foregroundStyle(Theme.ink)
-            Text("Post to your site, Bluesky and Mastodon at once.").font(.head(38, .largeTitle)).tracking(-1).foregroundStyle(Theme.ink).padding(.top, 14)
+            Text("Post to your site, Bluesky, Mastodon and X at once.").font(.head(38, .largeTitle)).tracking(-1).foregroundStyle(Theme.ink).padding(.top, 14)
             Text("Sign in with your passkey, then tap Connect.").font(.text(18)).foregroundStyle(Theme.dim).padding(.top, 14)
             if let problem { Text(problem).font(.text(16)).foregroundStyle(Theme.accent).padding(.top, 18) }
             Button(busy ? "Connecting…" : "Sign In") { Task { await connect() } }

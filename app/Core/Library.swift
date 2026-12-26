@@ -115,8 +115,16 @@ import Observation
     // MARK: Writing
 
     var usualServices: Set<Service> {
-        get { Set((settings.stringArray(forKey: "services") ?? Service.allCases.map(\.rawValue)).compactMap(Service.init(rawValue:))) }
-        set { settings.set(newValue.map(\.rawValue), forKey: "services") }
+        get {
+            guard let kept = settings.stringArray(forKey: "services") else { return Set(Service.allCases) }
+            // A network added since the last choice starts on.
+            let known = settings.stringArray(forKey: "services-known") ?? ["bluesky", "mastodon"]
+            return Set(Service.allCases.filter { kept.contains($0.rawValue) || !known.contains($0.rawValue) })
+        }
+        set {
+            settings.set(newValue.map(\.rawValue), forKey: "services")
+            settings.set(Service.allCases.map(\.rawValue), forKey: "services-known")
+        }
     }
 
     func draft(_ id: String) -> Draft? { drafts.first { $0.id == id } }

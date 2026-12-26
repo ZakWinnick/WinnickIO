@@ -8,7 +8,7 @@ struct LookView: View {
     @Environment(Library.self) private var library
     @State var place = "bluesky"
 
-    private var places: [(String, String)] { [("site", "winnick.io")] + Service.allCases.map { ($0.rawValue, $0.name) } }
+    private var places: [(String, String)] { [("site", "winnick.io")] + Service.allCases.filter { library.accounts?[$0].connected != false }.map { ($0.rawValue, $0.name) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
