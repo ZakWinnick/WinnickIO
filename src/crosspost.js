@@ -1,4 +1,4 @@
-import { htmlToText, decode, HttpError } from './util.js';
+import { htmlToText, decode, HttpError, random, sha256, b64u } from './util.js';
 import { getSetting, setSetting, row } from './db.js';
 import { seal, unseal } from './auth.js';
 
@@ -6,10 +6,12 @@ export const LIMITS = { bluesky: 300, mastodon: 500, x: 280 };
 const URLS = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]}'’]/g;
 const seg = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const graphemes = (s) => [...seg.segment(s)].map((x) => x.segment);
-// X counts every address as 23, bare ones like winnick.io too, and emoji and most non-Latin letters as 2.
-const X_URLS = /https?:\/\/[^\s<>"]+[^\s<>".,;:!?)\]}'’]|\b(?:[a-z0-9-]+\.)+(?:com|org|net|io|co|app|dev|gov|edu|me|us|tv|fm|energy|link|social)\b(?:\/[^\s<>"]*[^\s<>".,;:!?)\]}'’])?/gi;
-const light = (c) => c <= 0x10ff || (c >= 0x2000 && c <= 0x200d) || (c >= 0x2010 && c <= 0x201f) || (c >= 0x2032 && c <= 0x2037);
-const weigh = (s) => graphemes(s.replace(X_URLS, 'x'.repeat(23))).reduce((n, g) => n + (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g) ? 2 : [...g].reduce((m, c) => m + (light(c.codePointAt(0)) ? 1 : 2), 0)), 0);
+// X makes links of bare addresses too, and counts every link as 23.
+const BARE = /(?<![@\w./-])(?:[a-z0-9-]+\.)+[a-z]{2,}(?:\/[^\s<>"]*)?/gi;
+const light = (c) => c <= 4351 || (c >= 8192 && c <= 8205) || (c >= 8208 && c <= 8223) || (c >= 8242 && c <= 8247);
+/** X's own count: most letters are 1, while emoji and characters like Japanese are 2. */
+const weigh = (s) => graphemes(s.normalize('NFC').replace(URLS, 'x'.repeat(23)).replace(BARE, (m) => m.padEnd(23, 'x')))
+  .reduce((n, g) => n + (/\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g) ? 2 : [...g].reduce((k, c) => k + (light(c.codePointAt(0)) ? 1 : 2), 0)), 0);
 export const count = (service, s) => (service === 'x' ? weigh(s) : graphemes(service === 'mastodon' ? s.replace(URLS, 'x'.repeat(23)) : s).length);
 
 function cut(s, max) {
@@ -29,6 +31,7 @@ function refusal(service, c) {
   } else if (service === 'x') {
     if (c.type === 'audio') return 'X doesn’t take audio, so this links to winnick.io.';
     if (c.seconds > 1200) return 'X stops at 20 minutes, so this links to winnick.io.';
+    if (c.bytes > 512e6) return 'X stops at 512 MB, so this links to winnick.io.';
   } else if (c.bytes > 99 * 1024 * 1024) return 'Mastodon stops at 99 MB, so this links to winnick.io.';
   return null;
 }
@@ -70,9 +73,9 @@ function split(text, service) {
       const late = ok.filter((g) => g.at >= half);
       end = (late.findLast((g) => /\n\s*\n/.test(g.gap)) || late.findLast((g) => /[.!?…]["”’)]*$/.test(text.slice(from, g.at)) || g.gap.includes('\n')) || ok.at(-1)).at;
     } else { // One enormous word.
-      const g = graphemes(text.slice(from)); let n = Math.min(g.length, max);
-      while (n > 1 && !fits(from + g.slice(0, n).join('').length)) n--;
-      end = from + g.slice(0, n).join('').length;
+      const g = graphemes(text.slice(from)).slice(0, max);
+      while (g.length > 1 && count(service, g.join('')) > max) g.pop();
+      end = from + g.join('').length;
     }
     parts.push([from, end]);
     from = end + text.slice(end).match(/^\s*/)[0].length;
@@ -98,10 +101,9 @@ export function compose(post, service, siteUrl) {
   if (service === 'bluesky') {
     ({ text, links } = relabel(text, links, (t) => { if (!/^https?:\/\//.test(t)) return t; const b = t.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, ''); return b.length > 40 ? b.slice(0, 39) + '…' : b; }));
   } else {
-    // Mastodon has no inline links, so the address follows the words. A name from another
-    // network becomes just the address: "@name" there would tag whoever has it on Mastodon.
-    // X charges far more for a post with a link, so there a name just loses its @.
-    ({ text } = relabel(text, links, (t, url) => (service === 'x' && t.startsWith('@') ? t.slice(1) : t.startsWith('@') || t.replace(/^https?:\/\/|\/$/g, '') === url.replace(/^https?:\/\/|\/$/g, '') ? url : `${t} (${url})`)));
+    // Mastodon and X have no inline links, so the address follows the words. A name from another
+    // network becomes just the address: "@name" there would tag whoever has it on that network.
+    ({ text } = relabel(text, links, (t, url) => (t.startsWith('@') || t.replace(/^https?:\/\/|\/$/g, '') === url.replace(/^https?:\/\/|\/$/g, '') ? url : `${t} (${url})`)));
     links = [];
   }
   const photos = [...post.photos, ...inline(post.html)];
@@ -129,9 +131,10 @@ export function compose(post, service, siteUrl) {
     text = before;
     const url = own;
     const label = service === 'bluesky' ? cut(url.replace(/^https?:\/\//, ''), 60) : url;
-    let room = LIMITS[service] - count(service, label) - 2;
-    let short = cut(text, room);
-    while (count(service, short) > room) short = cut(text, --room);
+    const room = LIMITS[service] - count(service, label) - 2;
+    let n = room;
+    let short = cut(text, n);
+    while (count(service, short) > room) short = cut(text, --n);
     const full = short ? `${short}\n\n${label}` : label;
     const kept = links.filter((l) => l.end < short.length);
     if (service === 'bluesky') kept.push({ start: full.length - label.length, end: full.length, url });
@@ -171,7 +174,7 @@ export function recordKey(id, iso) {
 async function call(url, init, name, ms = 25000) {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(ms) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw Object.assign(new Error(`${name}: ${data.message || data.error_description || data.error || res.status}`), { status: res.status, code: data.error });
+  if (!res.ok) throw Object.assign(new Error(`${name}: ${data.message || data.error_description || data.detail || data.errors?.[0]?.message || data.errors?.[0]?.detail || data.error || res.status}`), { status: res.status, code: data.error });
   return data;
 }
 
@@ -250,6 +253,76 @@ async function mastodonClip(env, acct, clip) {
   return call(`${acct.server}/api/v2/media`, { method: 'POST', headers: { authorization: `Bearer ${acct.token}`, 'content-type': `multipart/form-data; boundary=${edge}` }, body: readable, duplex: 'half' }, 'Mastodon', 300000);
 }
 
+const X = 'https://api.x.com/2/';
+async function xCall(token, path, init = {}, ms) {
+  try {
+    return await call(X + path, { ...init, headers: { authorization: `Bearer ${token}`, ...init.headers } }, 'X', ms);
+  } catch (e) {
+    if (e.status === 402) e.message = 'X: You’re out of credits. Add some at console.x.com, then retry.';
+    if (e.status === 401) e.message = 'X: It no longer accepts this sign-in. Connect it again in Settings.';
+    throw e;
+  }
+}
+const asJson = (body) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+const xGrant = ({ id, secret }, form) => call(X + 'oauth2/token', { method: 'POST', headers: { authorization: `Basic ${btoa(`${id}:${secret}`)}`, 'content-type': 'application/x-www-form-urlencoded' }, body: String(new URLSearchParams(form)) }, 'X');
+const xTokens = (t, before) => ({ access: t.access_token, refresh: t.refresh_token || before, expires: Date.now() + (t.expires_in || 7200) * 1000 });
+
+/** A sign-in lasts two hours. Renewing it uses up the saved renewal key, so the new one is stored right away. */
+async function xToken(env, acct) {
+  const good = (a) => a && a.expires - Date.now() > 20 * 60000;
+  if (good(acct)) return acct.access;
+  let t;
+  try { t = await xGrant(acct, { grant_type: 'refresh_token', refresh_token: acct.refresh }); } catch (e) {
+    if (!(e.status >= 400 && e.status < 500 && e.status !== 429)) throw e;
+    // Another post may have renewed it a moment ago.
+    for (let n = 0; n < 3; n++) { const now = await account(env, 'x'); if (good(now)) return now.access; await pause(700); }
+    throw new Error('X: The sign-in ran out. Connect it again in Settings.');
+  }
+  const next = { ...acct, ...xTokens(t, acct.refresh) };
+  await setSetting(env.DB, 'account:x', await seal(env, next));
+  return next.access;
+}
+
+/** Looks for a post X may have made without answering. X has no way to mark a repeat, so this is what prevents doubles. */
+async function xFind(token, acct, text, since) {
+  const bare = (s) => decode(s).normalize('NFC').replace(/https?:\/\/\S+/g, '').replace(BARE, '').replace(/\s+/g, ' ').trim();
+  const q = new URLSearchParams({ max_results: 10, start_time: new Date(Date.parse(since) - 5000).toISOString().replace(/\.\d+/, '') });
+  const { data = [] } = await xCall(token, `users/${acct.user}/tweets?${q}`);
+  return data.find((t) => bare(t.text) === bare(text))?.id;
+}
+
+async function xPhoto(env, token, p) {
+  let m = await media(env, p.src);
+  if (m.bytes.byteLength > 5e6 && p.small) m = await media(env, p.small);
+  const f = new FormData();
+  f.append('media', new Blob([m.bytes], { type: m.type }), 'photo.jpg');
+  f.append('media_category', 'tweet_image');
+  const { id } = (await xCall(token, 'media/upload', { method: 'POST', body: f }, 60000)).data;
+  // The description is worth having, but not worth losing the post over.
+  if (p.alt) await xCall(token, 'media/metadata', asJson({ id, metadata: { alt_text: { text: p.alt.slice(0, 1000) } } })).catch((e) => console.error('x alt', e.message));
+  return id;
+}
+
+async function xVideo(env, token, clip, step) {
+  const key = clip.src.slice(9);
+  const { size } = (await env.MEDIA.head(key)) || {};
+  if (!size) throw new Error('A video is missing from storage.');
+  const { id } = (await xCall(token, 'media/upload/initialize', asJson({ media_type: 'video/mp4', total_bytes: size, media_category: 'tweet_video' }))).data;
+  const part = 5e6;
+  for (let n = 0; n * part < size; n++) {
+    const bytes = await (await env.MEDIA.get(key, { range: { offset: n * part, length: Math.min(part, size - n * part) } })).arrayBuffer();
+    for (let t = 1; ; t++) {
+      const f = new FormData();
+      f.append('segment_index', String(n));
+      f.append('media', new Blob([bytes], { type: 'video/mp4' }), 'part.mp4');
+      try { await xCall(token, `media/upload/${id}/append`, { method: 'POST', body: f }, 120000); break; } catch (e) { if (t === 3 || (e.status >= 400 && e.status < 500 && e.status !== 429)) throw e; await pause(2000 * t); }
+    }
+    await step();
+  }
+  await xCall(token, `media/upload/${id}/finalize`, { method: 'POST' }, 60000);
+  return id;
+}
+
 /** The Bluesky record for one post of a thread. */
 export function bskyRecord(o, images, createdAt, reply, blob) {
   const record = { $type: 'app.bsky.feed.post', text: o.text, createdAt, langs: ['en'], facets: facets(o.text, o.links) };
@@ -260,49 +333,6 @@ export function bskyRecord(o, images, createdAt, reply, blob) {
   if (o.clip) { const { w, h, alt } = o.clip; record.embed = { $type: 'app.bsky.embed.video', video: blob, ...(alt ? { alt } : {}), ...(w && h ? { aspectRatio: { width: w, height: h } } : {}) }; }
   if (o.card) { const { url: uri, title, description } = o.card; record.embed = { $type: 'app.bsky.embed.external', external: { uri, title, description, ...(blob ? { thumb: blob } : {}) } }; }
   return record;
-}
-
-// X signs each request with four keys that belong to the account and don't expire (OAuth 1.0a).
-const pct = (s) => encodeURIComponent(s).replace(/[!'()*]/g, (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-export async function xSign(a, method, url, { nonce = crypto.randomUUID().replace(/-/g, ''), time = Math.floor(Date.now() / 1000) } = {}) {
-  const u = new URL(url);
-  const o = { oauth_consumer_key: a.key, oauth_nonce: nonce, oauth_signature_method: 'HMAC-SHA1', oauth_timestamp: String(time), oauth_token: a.token, oauth_version: '1.0' };
-  const all = [...Object.entries(o), ...u.searchParams].map(([k, v]) => [pct(k), pct(v)]).sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : p[1] < q[1] ? -1 : 1)).map((p) => p.join('=')).join('&');
-  const te = new TextEncoder();
-  const k = await crypto.subtle.importKey('raw', te.encode(`${pct(a.secret)}&${pct(a.tokenSecret)}`), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-  o.oauth_signature = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', k, te.encode([method, pct(u.origin + u.pathname), pct(all)].join('&'))))));
-  return 'OAuth ' + Object.entries(o).map(([n, v]) => `${pct(n)}="${pct(v)}"`).join(', ');
-}
-async function xCall(a, method, path, body, ms = 60000) {
-  const url = 'https://api.x.com/2/' + path;
-  const form = body instanceof FormData;
-  const res = await fetch(url, { method, headers: { authorization: await xSign(a, method, url), ...(body && !form ? { 'content-type': 'application/json' } : {}) }, ...(body ? { body: form ? body : JSON.stringify(body) } : {}), signal: AbortSignal.timeout(ms) });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const why = d.detail || d.errors?.[0]?.message || d.title || res.status;
-    const say = res.status === 402 || /credit/i.test(why) ? 'Out of credits. Add some at console.x.com, then retry.' : res.status === 401 ? 'The keys were turned down. Connect X again in Settings.' : why;
-    throw Object.assign(new Error(`X: ${say}`), { status: res.status, copy: /duplicate/i.test(why) });
-  }
-  return Object.assign(d, { access: res.headers.get('x-access-level') });
-}
-/** Uploads a photo or video in 4 MB pieces and returns its id. */
-async function xMedia(env, a, src, category, step) {
-  const key = src.replace(/^\/uploads\//, '');
-  const o = await env.MEDIA.head(key);
-  if (!o) throw new Error('A photo or video is missing from storage.');
-  const type = o.httpMetadata?.contentType || (category === 'tweet_video' ? 'video/mp4' : 'image/jpeg');
-  const { data: { id } } = await xCall(a, 'POST', 'media/upload/initialize', { media_type: type, total_bytes: o.size, media_category: type === 'image/gif' ? 'tweet_gif' : category });
-  const size = 4 * 1024 * 1024;
-  for (let i = 0; i * size < o.size; i++) {
-    const bytes = await (await env.MEDIA.get(key, { range: { offset: i * size, length: Math.min(size, o.size - i * size) } })).arrayBuffer();
-    for (let t = 1; ; t++) {
-      const f = new FormData(); f.append('segment_index', String(i)); f.append('media', new Blob([bytes], { type: 'application/octet-stream' }), 'part');
-      try { await xCall(a, 'POST', `media/upload/${id}/append`, f, 120000); break; } catch (e) { if (t === 3 || (e.status >= 400 && e.status < 500 && e.status !== 429)) throw e; await pause(1500 * t); }
-    }
-    await step();
-  }
-  await xCall(a, 'POST', `media/upload/${id}/finalize`);
-  return id;
 }
 
 // Each returns the address of the first post. A retry picks up where the last try stopped:
@@ -381,40 +411,46 @@ export const send = {
     }
     return done[0].url;
   },
-  async x(env, acct, post, list, { again, parts, step, deadline, wait = 5000 }) {
+  async x(env, acct, post, list, { parts = [], step, deadline, wait = 5000 }) {
+    const token = await xToken(env, acct);
     const done = [...parts];
     for (const [i, o] of list.entries()) {
       if (done[i]?.id) continue;
-      // What's uploaded is saved, so another run doesn't pay for it or wait for it twice.
-      const media = (done[i] ||= { media: [] }).media;
-      const all = [...o.photos, ...(o.clip ? [o.clip] : [])];
-      for (const [n, p] of all.entries()) {
-        if (media[n]) continue;
-        media[n] = await xMedia(env, acct, p.src, p === o.clip ? 'tweet_video' : 'tweet_image', step);
-        await step(done);
-        if (p.alt && p !== o.clip) await xCall(acct, 'POST', 'media/metadata', { id: media[n], metadata: { alt_text: { text: p.alt.slice(0, 1000) } } }).catch((e) => console.error('x alt text', e.message));
+      if (done[i]?.tried) {
+        const id = await xFind(token, acct, o.text, done[i].tried);
+        if (id) { done[i] = { id }; await step(done); continue; }
       }
-      for (const id of o.clip || o.photos.some((p) => p.src.endsWith('.gif')) ? media : []) {
+      const ids = [];
+      for (const p of o.photos) ids.push(await xPhoto(env, token, p));
+      if (o.clip) {
+        // The upload is saved, so another run waits for the same one instead of sending it again.
+        let media = done[i]?.media;
+        if (!media) { media = await xVideo(env, token, o.clip, step); done[i] = { media }; await step(done); }
         for (;;) {
-          const s = (await xCall(acct, 'GET', `media/upload?command=STATUS&media_id=${id}`)).data?.processing_info;
-          if (!s || s.state === 'succeeded') break;
-          if (s.state === 'failed') { done.length = i; await step(done); throw new Error(`X: ${s.error?.message || 'The video couldn’t be processed.'}`); }
+          const redo = async (why) => { done.length = i; await step(done); throw new Error(`X: ${why}`); };
+          const r = await xCall(token, `media/upload?command=STATUS&media_id=${media}`).catch((e) => (e.status === 400 || e.status === 404 ? redo('The video upload expired.') : Promise.reject(e)));
+          const { state = 'succeeded', error } = r.data?.processing_info || {};
+          if (state === 'succeeded') break;
+          if (state === 'failed') await redo(error?.message || 'The video couldn’t be processed.');
           if (Date.now() > deadline) throw new Later();
           await step();
-          await pause(Math.max(wait, Math.min(s.check_after_secs || 0, 30) * (wait ? 1000 : 0)));
+          await pause(wait);
         }
+        ids.push(media);
       }
-      try {
-        const { data } = await xCall(acct, 'POST', 'tweets', { text: o.text, ...(media.length ? { media: { media_ids: media } } : {}), ...(i ? { reply: { in_reply_to_tweet_id: done[i - 1].id } } : {}) });
-        done[i] = { id: data.id, url: `https://x.com/${acct.handle}/status/${data.id}` };
-      } catch (e) {
-        // An earlier try got through and only its answer was lost. X won't say which post it was.
-        if (!(e.copy && again && i === list.length - 1)) throw e;
-        done[i] = { id: 'sent', url: `https://x.com/${acct.handle}` };
+      done[i] = { ...done[i], tried: new Date().toISOString() };
+      await step(done);
+      const body = { ...(o.text ? { text: o.text } : {}), ...(ids.length ? { media: { media_ids: ids } } : {}), ...(i ? { reply: { in_reply_to_tweet_id: done[i - 1].id } } : {}) };
+      let made;
+      try { made = await xCall(token, 'tweets', asJson(body)); } catch (e) {
+        // A clear no means nothing was posted. Anything else might have gone through, so the next try looks first.
+        if (e.status >= 400 && e.status < 500) { delete done[i].tried; await step(done); }
+        throw e;
       }
+      done[i] = { id: made.data.id };
       await step(done);
     }
-    return done[0].url;
+    return `https://x.com/${acct.handle}/status/${done[0].id}`;
   },
 };
 
@@ -489,14 +525,6 @@ export async function connectBluesky(env, { handle, password }) {
   await setSetting(env.DB, 'account:bluesky', await seal(env, { ...acct, did: s.did, handle: s.handle }));
 }
 
-export async function connectX(env, input) {
-  const a = {};
-  for (const k of ['key', 'secret', 'token', 'tokenSecret']) { a[k] = String(input[k] || '').trim(); if (!/^[\w-]{15,200}$/.test(a[k])) throw new HttpError(400, 'Paste all four keys from X.'); }
-  const me = await xCall(a, 'GET', 'users/me').catch((e) => { throw new HttpError(400, e.status === 401 ? 'X turned those keys down. Copy all four again.' : e.message); });
-  if (me.access === 'read') throw new HttpError(400, 'Those keys can only read. In X’s console, set the app to Read and Write, regenerate the Access Token, and paste the new pair.');
-  await setSetting(env.DB, 'account:x', await seal(env, { ...a, handle: me.data.username }));
-}
-
 const SCOPES = 'read:accounts write:media write:statuses';
 export async function mastodonStart(env, origin, server) {
   const host = String(server || 'mastodon.social').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
@@ -511,4 +539,24 @@ export async function mastodonFinish(env, pending, code) {
   const t = await call(`${p.server}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ grant_type: 'authorization_code', code, client_id: p.id, client_secret: p.secret, redirect_uri: p.redirect, scope: SCOPES }) }, 'Mastodon');
   const me = await call(`${p.server}/api/v1/accounts/verify_credentials`, { headers: { authorization: `Bearer ${t.access_token}` } }, 'Mastodon');
   await setSetting(env.DB, 'account:mastodon', await seal(env, { server: p.server, token: t.access_token, handle: `${me.acct}@${new URL(p.server).host}` }));
+}
+
+const X_SCOPES = 'tweet.read tweet.write users.read media.write offline.access';
+export async function xStart(env, origin, b) {
+  const id = String(b.id || '').trim();
+  const secret = String(b.secret || '').trim();
+  if (!/^[\w:-]{10,200}$/.test(id) || !/^[\w-]{20,200}$/.test(secret)) throw new HttpError(400, 'Paste the Client ID and Client Secret from the OAuth 2.0 keys. The other keys won’t work.');
+  const redirect = `${origin}/write/x`;
+  const verifier = random(48);
+  const challenge = b64u(await sha256(verifier));
+  const q = (state) => new URLSearchParams({ response_type: 'code', client_id: id, redirect_uri: redirect, scope: X_SCOPES, state, code_challenge: challenge, code_challenge_method: 'S256' });
+  return { pending: await seal(env, { id, secret, redirect, verifier }), authorize: (state) => `https://x.com/i/oauth2/authorize?${String(q(state)).replace(/\+/g, '%20')}` };
+}
+export async function xFinish(env, pending, code) {
+  const { id, secret, redirect, verifier } = await unseal(env, pending);
+  const t = await xGrant({ id, secret }, { grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: verifier });
+  if (!t.refresh_token) throw new Error('X didn’t allow staying signed in. Try again.');
+  const me = (await xCall(t.access_token, 'users/me')).data;
+  await setSetting(env.DB, 'account:x', await seal(env, { id, secret, ...xTokens(t), user: me.id, handle: me.username }));
+  return me.username;
 }
