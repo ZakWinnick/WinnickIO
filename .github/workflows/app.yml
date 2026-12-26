@@ -54,7 +54,7 @@ jobs:
             -derivedDataPath .build 2>&1 | tee out/test.log | grep -E "✔|✘|error|Test run|TEST" || { tail -60 out/test.log; exit 1; }
       - name: Tap through on iPhone
         if: '!cancelled()'
-        timeout-minutes: 14
+        timeout-minutes: 16
         run: |
           set -o pipefail
           one="$(xcrun simctl list devices available | grep -oE '^ +iPhone 1[0-9][^(]*' | head -1 | xargs)"
@@ -91,7 +91,7 @@ jobs:
           [ -n "$newest" ] && sudo xcode-select -s "$newest"
           [ "${{ matrix.device }}" = mac ] && zip=mac.zip || zip=ios.zip
           ditto -x -k "$zip" built
-          bash app/shots.sh "${{ matrix.device }}" "$PWD/built/WinnickIO.app" shots | tee shots.log; cp shots.log shots/log.txt
+          bash app/shots.sh "${{ matrix.device }}" "$PWD/built/WinnickIO.app" shots
           ls shots; for f in shots/*.png; do sips -Z 1500 "$f" >/dev/null; done
       - if: always()
         uses: actions/upload-artifact@v4

@@ -20,7 +20,7 @@ shoot() { # name prefix, then screens
   p="$1"; shift
   for s in "$@"; do
     lim 60 xcrun simctl launch --terminate-running-process "$u" $ID -demo $s >/dev/null || echo "launch $s failed"; sleep 10
-    lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$p-$s.png" >/dev/null 2>&1 && echo "$p-$s"
+    lim 40 xcrun simctl io "$u" screenshot $d "$OUT/$p-$s.png" >/dev/null 2>&1 && echo "$p-$s" || { echo "STUCK on $p-$s"; lim 20 sample "$(pgrep -n WinnickIO)" 2 -file "$OUT/$p-$s-sample.txt" >/dev/null 2>&1; }
   done
 }
 tour() { # Goes in and out of every page. The app has to finish.

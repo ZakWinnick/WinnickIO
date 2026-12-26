@@ -37,7 +37,7 @@ struct Composer: View {
         GeometryReader { g in
             let roomy = g.size.width >= 760
             HStack(spacing: 0) {
-                page(roomy)
+                page(roomy, g.size.width - (roomy ? 331 : 0))
                 if roomy {
                     Rectangle().fill(Theme.line).frame(width: 1).ignoresSafeArea()
                     side.frame(width: 330)
@@ -91,7 +91,7 @@ struct Composer: View {
         .onDisappear { if nav.open != .draft(id) { library.close(id) } }
     }
 
-    private func page(_ roomy: Bool) -> some View {
+    private func page(_ roomy: Bool, _ width: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 TextField("Title", text: bind(\.title), prompt: Text("Title (Optional)").foregroundStyle(Theme.faint), axis: .vertical)
@@ -113,7 +113,7 @@ struct Composer: View {
         }
         .scrollDismissesKeyboard(.interactively)
         #if os(iOS)
-        .safeAreaInset(edge: .bottom) { bar(roomy) }
+        .safeAreaInset(edge: .bottom) { bar(roomy, width) }
         #endif
     }
 
@@ -290,16 +290,14 @@ struct Composer: View {
     }
 
     #if os(iOS)
-    private func bar(_ roomy: Bool) -> some View {
-        // On narrower screens, Preview becomes just its icon. If even that won't fit, the row scrolls.
-        ViewThatFits(in: .horizontal) {
-            buttons(roomy, words: true)
-            buttons(roomy, words: false)
-            ScrollView(.horizontal) { buttons(roomy, words: false) }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        }
-            .menuStyle(.button).buttonStyle(BarButton()).clipShape(.capsule)
-            .foregroundStyle(Theme.ink).padding(.horizontal, 6).frame(maxWidth: 560, minHeight: 56)
-            .glassEffect(.regular.interactive(), in: .capsule).padding(.horizontal, 12).padding(.bottom, 8)
+    private func bar(_ roomy: Bool, _ width: CGFloat) -> some View {
+        // Six or seven icons at 46 points. Preview gets its name when there's room for it. If even the icons don't fit, the row scrolls.
+        let room = min(560, width - 24) - 12
+        return ScrollView(.horizontal) { buttons(roomy, words: room >= 46 * 6 + 120).frame(minWidth: max(0, room), minHeight: 56) }
+            .scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .frame(width: max(0, room), height: 56)
+            .menuStyle(.button).buttonStyle(BarButton()).foregroundStyle(Theme.ink).clipShape(.capsule)
+            .padding(.horizontal, 6).glassEffect(.regular.interactive(), in: .capsule).padding(.bottom, 8)
     }
     private func buttons(_ roomy: Bool, words: Bool) -> some View {
         HStack(spacing: 0) {
