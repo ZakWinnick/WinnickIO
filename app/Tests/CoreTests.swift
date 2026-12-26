@@ -183,7 +183,13 @@ func tone(_ seconds: Double) throws -> URL {
         l.publish(id); await settle(l, id)
         let fresh = library()
         await fresh.refresh()
-        #expect(fresh.posts.first?.body == "Hi" && fresh.accounts?[.bluesky].handle == "winnick.io" && fresh.accounts?[.mastodon].connected == false && fresh.accounts?[.x].connected == false && fresh.usualServices.contains(.x) && fresh.problem == nil)
+        #expect(fresh.posts.first?.body == "Hi" && fresh.accounts?[.bluesky].handle == "winnick.io" && fresh.accounts?[.mastodon].connected == false && fresh.accounts?[.x].connected == false && fresh.problem == nil)
+    }
+
+    @Test func aNewNetworkStartsOnAndStaysOff() {
+        #expect(Library.usual(kept: nil, known: nil) == Set(Service.allCases))
+        #expect(Library.usual(kept: ["bluesky"], known: nil) == [.bluesky, .x])
+        #expect(Library.usual(kept: ["bluesky"], known: ["bluesky", "mastodon", "x"]) == [.bluesky])
     }
 
     @Test func videoGoesUpInPartsThenPublishes() async throws {

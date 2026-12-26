@@ -119,14 +119,13 @@ test('connecting: right address, right scopes, keys kept', async () => {
   const p = await unseal(env, pending); assert.equal(await xFinish(env, await seal(env, { ...p, id: 'client', secret: 'secret' }), 'code'), 'ZakWinnick');
   assert.equal(net.grants[0].code_verifier, p.verifier); assert.equal((await unseal(env, await getSetting(env.DB, 'account:x'))).user, '7');
 });
-test('posts from the app go to X too, without the app noticing', async () => {
+test('the app decides whether a post goes to X, and networks that aren’t connected are left out', async () => {
   const { env, net, connect } = world(); const { token } = await createToken(env, 'iPhone'); const jobs = []; const ctx = { waitUntil: (p) => jobs.push(p) };
   const ask = async (method, path, body) => { const r = await api(new Request(`${S}/api/${path}`, { method, headers: { authorization: 'Bearer ' + token }, body: body && JSON.stringify(body) }), env, ctx, path); await Promise.all(jobs); return r.json(); };
-  let p = await ask('POST', 'posts', { body: 'Before', crosspost: ['bluesky'] }); assert.deepEqual((await postById(env.DB, p.id)).crosspost, ['bluesky']);
+  let p = await ask('POST', 'posts', { body: 'Before', crosspost: ['bluesky', 'x'] }); assert.deepEqual([p.crosspost, p.crossposts], [[], []]);
   await connect();
-  await ask('PATCH', 'posts/' + p.id, { body: 'Before, fixed', crosspost: ['bluesky'] }); assert.deepEqual((await postById(env.DB, p.id)).crosspost, ['bluesky']);
-  p = await ask('POST', 'posts', { body: 'Only here', crosspost: [] }); assert.deepEqual((await postById(env.DB, p.id)).crosspost, []);
-  p = await ask('POST', 'posts', { body: 'Draft', status: 'draft', crosspost: ['bluesky'] }); assert.equal(net.posts.length, 0); assert.deepEqual(p.crosspost, ['bluesky']);
-  p = await ask('PATCH', 'posts/' + p.id, { status: 'published', crosspost: ['bluesky'] }); assert.deepEqual(p.crosspost, ['bluesky']); assert.deepEqual(net.posts.map((t) => t.text), ['Draft']);
-  await ask('PATCH', 'posts/' + p.id, { body: 'Edited', crosspost: ['bluesky'] }); assert.deepEqual((await postById(env.DB, p.id)).crosspost, ['bluesky', 'x']); assert.equal(net.posts.length, 1);
+  p = await ask('POST', 'posts', { body: 'Off', crosspost: ['bluesky'] }); assert.deepEqual(p.crosspost, []); assert.equal(net.posts.length, 0);
+  p = await ask('POST', 'posts', { body: 'Draft', status: 'draft', crosspost: ['bluesky', 'x'] }); assert.deepEqual(p.crosspost, ['bluesky', 'x']); assert.equal(net.posts.length, 0);
+  p = await ask('PATCH', 'posts/' + p.id, { status: 'published', crosspost: ['bluesky', 'x'] }); assert.deepEqual(p.crosspost, ['x']); assert.deepEqual(net.posts.map((t) => t.text), ['Draft']);
+  p = await ask('PATCH', 'posts/' + p.id, { body: 'Edited', crosspost: ['x'] }); assert.equal(net.posts.length, 1);
 });

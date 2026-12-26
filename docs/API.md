@@ -31,7 +31,7 @@ Base address: `https://winnick.io/api`. Send `Authorization: Bearer wio_…` wit
 - **`title`**: with one, it's a full post on the blog. Other networks get it as the first line.
 - **Other networks get native posts**, with no link back. Writing that runs long becomes a thread, and so do extra photos (over 10 on Bluesky, over 4 on Mastodon and X). Anything that would take more than 10 posts opens there and links here; `/preview` marks those `"whole": false`.
 - **`label`**: puts the photos on the Photos page under that name.
-- **X** takes 280 of its own characters a post, 4 photos, or a video up to 20 minutes and 512 MB. X charges for each post, and more for one with a link. Until the app has a switch for it, an app token's new posts go to X whenever X is connected and they go to another network, and `crosspost` comes back without `x`.
+- **X** takes 280 of its own characters a post, 4 photos, or a video up to 20 minutes and 512 MB. X charges for each post, and more for one with a link. A published post leaves out any network in `crosspost` that isn't connected.
 - **Cross-posting** runs after the response. Poll `GET /posts/:id` and read `crossposts[]`: `waiting` (video and audio, picked up within a minute), `sending`, `sent` (with `url`), `failed` (with `error`), or `held` on the test site. Failures retry by themselves up to five times.
 - Editing a post doesn't change copies already sent.
 

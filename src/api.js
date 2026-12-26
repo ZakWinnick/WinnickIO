@@ -51,17 +51,16 @@ const input = async (req) => {
   return b;
 };
 
+const show = async (env, p) => ({ ...p, html: undefined, guid: undefined, url: env.SITE_URL + p.path, crossposts: await crosspostsFor(env.DB, p.id) });
+/** Leaves out networks that aren't connected, so a switch left on in the app can't cause a failure. */
+const connected = async (env, b) => {
+  if (!Array.isArray(b.crosspost) || !b.crosspost.length || b.status === 'draft') return b;
+  const a = await accounts(env);
+  return { ...b, crosspost: b.crosspost.filter((s) => a[s]?.connected) };
+};
+
 export async function api(req, env, ctx, path) {
   const via = await requireOwner(req, env);
-  // The app has no switch for X yet. Its new posts go there whenever they go anywhere else, and the
-  // list it gets back leaves X out, so it doesn't take that for a change. Drop this once it has one.
-  const app = via === 'token';
-  const show = async (env, p) => ({ ...p, crosspost: app ? p.crosspost.filter((s) => s !== 'x') : p.crosspost, html: undefined, guid: undefined, url: env.SITE_URL + p.path, crossposts: await crosspostsFor(env.DB, p.id) });
-  const withX = async (b, prev) => {
-    if (!app || !Array.isArray(b.crosspost) || b.crosspost.includes('x')) return b;
-    const add = prev?.status === 'published' ? prev.crosspost.includes('x') : b.crosspost.length && (await accounts(env)).x.connected;
-    return add ? { ...b, crosspost: [...b.crosspost, 'x'] } : b;
-  };
   const [area, id, sub] = path.split('/');
   const m = req.method;
   const url = new URL(req.url);
@@ -74,7 +73,7 @@ export async function api(req, env, ctx, path) {
       return json({ posts: await Promise.all(list.map((p) => show(env, p))) });
     }
     if (!id && m === 'POST') {
-      const { post, created } = await createPost(env.DB, await withX(await input(req)));
+      const { post, created } = await createPost(env.DB, await connected(env, await input(req)));
       if (created && post.status === 'published' && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post), created ? 201 : 200);
     }
@@ -84,7 +83,7 @@ export async function api(req, env, ctx, path) {
       return json(await show(env, p));
     }
     if (id && !sub && m === 'PATCH') {
-      const { post, goesLive } = await updatePost(env.DB, id, await withX(await input(req), await postById(env.DB, id)));
+      const { post, goesLive } = await updatePost(env.DB, id, await connected(env, await input(req)));
       if (goesLive && post.crosspost.length) ctx.waitUntil(crosspost(env, post));
       return json(await show(env, post));
     }

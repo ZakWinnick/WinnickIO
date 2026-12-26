@@ -114,12 +114,15 @@ import Observation
 
     // MARK: Writing
 
+    /// A network added since the last choice starts on. Version 1.1 knew two and didn't say so.
+    static func usual(kept: [String]?, known: [String]?) -> Set<Service> {
+        guard let kept else { return Set(Service.allCases) }
+        return Set(Service.allCases.filter { kept.contains($0.rawValue) || !(known ?? ["bluesky", "mastodon"]).contains($0.rawValue) })
+    }
+
     var usualServices: Set<Service> {
         get {
-            guard let kept = settings.stringArray(forKey: "services") else { return Set(Service.allCases) }
-            // A network added since the last choice starts on.
-            let known = settings.stringArray(forKey: "services-known") ?? ["bluesky", "mastodon"]
-            return Set(Service.allCases.filter { kept.contains($0.rawValue) || !known.contains($0.rawValue) })
+            Self.usual(kept: settings.stringArray(forKey: "services"), known: settings.stringArray(forKey: "services-known"))
         }
         set {
             settings.set(newValue.map(\.rawValue), forKey: "services")
